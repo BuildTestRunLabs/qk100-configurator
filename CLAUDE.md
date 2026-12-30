@@ -43,6 +43,7 @@ A Windows desktop app that replaces QK Config for one keyboard, the QK100 tri-mo
 1. Run `graphify update .` (local, free), then `graphify query "<question>"` to locate code. The graph is git-ignored.
 2. Read `git log --oneline` and the newest plan in `docs/superpowers/plans/`.
 3. Read `docs/research/hardware-checks.md` for what has been proven on a real keyboard.
+4. Read `docs/backlog.md` for what is wanted next.
 
 The app is shared for free on GitHub with other QK100 owners, under the MIT license. Keep `README.md` and `docs/images/` (screenshots of the UI with test data, light and dark) in step with the app.
 
