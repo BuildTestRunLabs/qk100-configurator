@@ -142,5 +142,8 @@ Found on 2026-12-30 while planning the lighting stage. Corrects design sections 
 | Lights changed with the keyboard's own keys | Kept at `8000`, which no read op returns. Op `12` returns what a PC last wrote | O |
 | Clock packet | Byte 2 = `5A` sets the time from bytes 3 to 8 and the weekday from byte 10. Byte 0 = `5A` also changes a screen selection, so leave it 0 (`327C`) | O |
 | After a clock packet | The screen page is reset and redrawn. An animation may stop showing | I |
+| What is lit | Six RGB lights in the bar above the screen, three on each side. This board has no lights under the keys (reported by the user; the firmware drives six) | O |
+| Caps Lock light | While Caps Lock is on, `5570` draws lights 0 to 2 with red, green and blue all equal to the brightness: white, dimmer at lower brightness. No stored value sets the colour | O |
+| Num Lock light | Lights 3 to 5 are drawn white the same way. The code does it while the Num Lock bit is 0, which looks like "off"; the user describes "on". Needs a look | O, meaning open |
 
 The keyboard as read: effect 4, colour `FF0000`, one colour, brightness 1, speed 3; sleep 2, byte 7 = 7, byte 8 = 2, bytes 9 and 10 = 0.
