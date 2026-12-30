@@ -62,6 +62,7 @@ LCD slot start addresses at firmware `0x3AD8` are `498000` (slot 0), `711000` (s
 | Ignores most keyboard replies | A result check follows only 1 of 51 calls to the main send routine; the LCD chunk sender's result is not checked | Checks every reply, reads back, and reports failure |
 | Macro limit is larger than the firmware's | App allows 3,584 bytes; firmware rejects more than 49 packets (3,136 bytes) and the block is only 3,072 bytes before the next one | Caps at 48 packets (3,072 bytes) |
 | Upload can exceed a slot | Allows 128 frames for any slot; slot 0 appears to hold 40, so a longer upload would run into slot 1 [I] | Per-slot frame limit |
+| A failed command is retried once after 10 ms | The keyboard ignores commands until 2 seconds of silence after an unfinished transfer, so this retry cannot work then (measured) | Repeats the whole transaction after 2.2 seconds |
 | Clock sync overwrites settings | Hourly sync writes fixed sleep and response values with op `17` | Reads settings first and changes only the date and time format |
 | Long frame delays wrap | Delay is halved and cut to one byte, so values over 510 ms become short | Clamps the delay |
 | Does not read lighting, macros or settings back | Read ops exist in the firmware but no use was found in the QK Config code examined | Shows what is really on the keyboard |

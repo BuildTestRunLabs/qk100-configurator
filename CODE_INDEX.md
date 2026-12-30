@@ -46,6 +46,8 @@ Transactions with the keyboard.
 | Symbol | Purpose |
 |--------|---------|
 | `command` | Send one command and check the reply |
+| `write_layer`, `WriteError` | Replace one layer and read it back; the error says whether anything was erased |
+| `start_write`, `send_layer` | The safe-to-repeat and the erasing halves of a write |
 | `read_once` | One read with its checksum result |
 | `read_section`, `read_layer` | Read a storage area; retries the whole read after 2.2 s of silence |
 

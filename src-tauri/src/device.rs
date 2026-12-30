@@ -26,6 +26,56 @@ fn command(t: &mut dyn Transport, p: &Payload) -> Result<Payload, LinkError> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WriteError {
+    /// The keyboard is unchanged.
+    NotStarted(LinkError),
+    /// The layer was erased and may be partly written. Write it again.
+    Incomplete(LinkError),
+    /// The keyboard holds something other than what was sent.
+    Mismatch,
+}
+
+/// Replaces one stored layer and reads it back.
+pub fn write_layer(t: &mut dyn Transport, index: u8, raw: &[u8; 192]) -> Result<(), WriteError> {
+    start_write(t, index).map_err(WriteError::NotStarted)?;
+    // The first data packet erases the layer.
+    send_layer(t, raw).map_err(WriteError::Incomplete)?;
+    t.pause(100);
+    let stored = read_layer(t, index).map_err(WriteError::Incomplete)?;
+    if stored.0 == *raw { Ok(()) } else { Err(WriteError::Mismatch) }
+}
+
+/// Nothing is erased yet, so this part can be repeated safely.
+fn start_write(t: &mut dyn Transport, index: u8) -> Result<(), LinkError> {
+    let mut last = LinkError::Rejected;
+    for attempt in 0..ATTEMPTS {
+        if attempt > 0 {
+            t.pause(RECOVERY);
+        }
+        match command(t, &protocol::begin())
+            .and_then(|_| command(t, &protocol::write_keymap_request(index)))
+        {
+            Ok(_) => return Ok(()),
+            Err(LinkError::Disconnected) => return Err(LinkError::Disconnected),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
+fn send_layer(t: &mut dyn Transport, raw: &[u8; 192]) -> Result<(), LinkError> {
+    for packet in raw.as_chunks::<64>().0 {
+        t.pause(GAP);
+        t.send(packet)?;
+    }
+    t.pause(SETTLE);
+    command(t, &protocol::commit())?;
+    t.pause(SETTLE);
+    command(t, &protocol::finish())?;
+    Ok(())
+}
+
 /// One read, and whether its checksum fits.
 fn read_once(t: &mut dyn Transport, s: Section) -> Result<(Vec<u8>, bool), LinkError> {
     command(t, &protocol::read_request(s))?;
@@ -116,6 +166,72 @@ mod tests {
         sim.layers[0] = std::array::from_fn(|i| i as u8);
         sim.fault = Some(Fault::RepeatPacket);
         assert_eq!(read_layer(&mut sim, 0).unwrap().0, sim.layers[0]);
+    }
+
+    /// Layer 1 as it would be sent, with one key changed.
+    fn changed() -> [u8; 192] {
+        Layer([0; 192]).with_key(1, 13, 0xB9).0
+    }
+
+    #[test]
+    fn writes_in_the_analysed_order() {
+        let mut sim = SimTransport::new();
+        write_layer(&mut sim, 1, &changed()).unwrap();
+        assert_eq!(sim.layers[1], changed());
+        assert_eq!(sim.layers[0], [0; 192]);
+        let ops: Vec<u8> = [0, 1, 5, 6, 7, 8].map(|i| sim.sent[i][1]).to_vec();
+        assert_eq!(ops, [0x18, 0x11, 0x02, 0xF0, 0x10, 0x02]);
+        assert_eq!(sim.sent[2..5].concat(), changed());
+        assert_eq!(sim.sent.len(), 9);
+    }
+
+    #[test]
+    fn a_refused_start_is_retried_before_anything_changes() {
+        let mut sim = SimTransport::new();
+        sim.fault = Some(Fault::Reject(2));
+        assert_eq!(write_layer(&mut sim, 1, &changed()), Ok(()));
+    }
+
+    #[test]
+    fn rejected_request_changes_nothing() {
+        let mut sim = SimTransport::new();
+        sim.fault = Some(Fault::Reject(3));
+        assert_eq!(
+            write_layer(&mut sim, 1, &changed()),
+            Err(WriteError::NotStarted(LinkError::Rejected))
+        );
+        assert_eq!(sim.layers, [[0; 192]; 4]);
+    }
+
+    #[test]
+    fn interrupted_write_can_be_restored() {
+        let mut sim = SimTransport::new();
+        let original = Layer([0; 192]).with_key(1, 20, 0x05).0;
+        sim.layers[1] = original;
+        sim.fault = Some(Fault::DisconnectAfter(3));
+        assert_eq!(
+            write_layer(&mut sim, 1, &changed()),
+            Err(WriteError::Incomplete(LinkError::Disconnected))
+        );
+        assert_ne!(sim.layers[1], original);
+        sim.fault = None;
+        write_layer(&mut sim, 1, &original).unwrap();
+        assert_eq!(sim.layers[1], original);
+    }
+
+    #[test]
+    fn restoring_an_unprogrammed_layer_works() {
+        let mut sim = SimTransport::new();
+        sim.layers[1] = changed();
+        write_layer(&mut sim, 1, &[0; 192]).unwrap();
+        assert!(!read_layer(&mut sim, 1).unwrap().is_programmed());
+    }
+
+    #[test]
+    fn a_wrong_read_back_is_reported() {
+        let mut sim = SimTransport::new();
+        sim.corrupt_writes = true;
+        assert_eq!(write_layer(&mut sim, 1, &changed()), Err(WriteError::Mismatch));
     }
 
     #[test]

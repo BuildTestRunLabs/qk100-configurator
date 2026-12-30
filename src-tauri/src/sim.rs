@@ -22,6 +22,10 @@ pub struct SimTransport {
     pub revision: u16,
     pub sent: Vec<Payload>,
     pub fault: Option<Fault>,
+    /// Store one wrong byte per write.
+    pub corrupt_writes: bool,
+    /// Layer being written and packets received so far.
+    writing: Option<(usize, usize)>,
     replies: VecDeque<Payload>,
     /// Sum of the last transfer, as the commit reply reports it.
     sum: u32,
@@ -43,6 +47,8 @@ impl SimTransport {
             revision: 0x0127,
             sent: Vec::new(),
             fault: None,
+            corrupt_writes: false,
+            writing: None,
             replies: VecDeque::new(),
             sum: 0,
             stuck: false,
@@ -68,6 +74,13 @@ impl SimTransport {
                 (info, 1)
             }
             0x10 => (self.layers.get(p[2] as usize)?.to_vec(), 3),
+            0x11 => {
+                if p[8] != 3 || p[2] > 3 {
+                    return None;
+                }
+                self.writing = Some((p[2] as usize, 0));
+                return Some(Vec::new());
+            }
             0x12 => (self.lighting.to_vec(), 1),
             0x14 => (self.macros.to_vec(), 48),
             0x16 => (self.settings.to_vec(), 1),
@@ -80,12 +93,26 @@ impl SimTransport {
 impl Transport for SimTransport {
     fn send(&mut self, p: &Payload) -> Result<(), LinkError> {
         match &mut self.fault {
-            Some(Fault::DisconnectAfter(0)) => return Err(LinkError::Disconnected),
+            Some(Fault::DisconnectAfter(0)) => {
+                self.writing = None;
+                return Err(LinkError::Disconnected);
+            }
             Some(Fault::DisconnectAfter(n)) => *n -= 1,
             _ => {}
         }
         self.sent.push(*p);
         self.idle_ms = 0;
+        if let Some((layer, n)) = self.writing {
+            if n == 0 {
+                self.layers[layer] = [0xFF; 192];
+            }
+            self.layers[layer][n * 64..][..64].copy_from_slice(p);
+            if self.corrupt_writes && n == 0 {
+                self.layers[layer][5] ^= 1;
+            }
+            self.writing = (n < 2).then_some((layer, n + 1));
+            return Ok(());
+        }
         self.stuck |= self.replies.len() > 1;
         if self.stuck {
             self.replies = VecDeque::from([*p, [0; 64]]);
@@ -131,6 +158,7 @@ impl Transport for SimTransport {
         self.idle_ms += ms;
         if self.idle_ms > 2000 {
             self.stuck = false;
+            self.writing = None;
             self.replies.clear();
         }
     }
