@@ -34,6 +34,8 @@ Finding, opening and talking to a real keyboard.
 | `HidTransport` | The real USB link |
 | `vendor_app_running` | Whether QK Config is open |
 
+`claim` in `transport.rs` is a named Windows mutex held by the app or `probe`, so only one of them uses the keyboard. `show_running_copy` in `lib.rs` handles a second start.
+
 ## src-tauri/src/bin/probe.rs
 Hardware checks from the command line: `read`, `backup`, `set` (needs a matching backup and `--yes`), `restore`. `open` stops on any other model or firmware.
 
@@ -64,6 +66,7 @@ The only owner of the keyboard. Runs on its own thread.
 |--------|---------|
 | `Connection`, `Snapshot` | What the UI is told |
 | `Host` | Access to the PC, faked in tests |
+| `Watched` | The link during a read; ends it when QK Config opens or the cable is pulled |
 | `Worker::tick` | One poll: vendor app, presence, then read |
 | `Worker::run` | Poll loop with refresh requests |
 | `read_all` | A capture turned into a `Snapshot` with effective layers |

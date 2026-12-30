@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use crate::backup::capture;
 use crate::keymap::Layer;
+use crate::protocol::{self, Payload};
 use crate::transport::{LinkError, Transport};
 
 /// The firmware revision this app was checked against. Others are view-only.
@@ -36,7 +37,7 @@ pub struct Snapshot {
 }
 
 /// The computer the worker runs on.
-pub trait Host: Send {
+pub trait Host: Send + Sync {
     fn vendor_app_running(&self) -> bool;
     fn present(&self) -> bool;
     fn open(&self) -> Result<Box<dyn Transport>, LinkError>;
@@ -46,11 +47,50 @@ pub struct Worker<H: Host> {
     host: H,
     connection: Connection,
     snapshot: Option<Snapshot>,
+    /// A new read was asked for.
+    reread: bool,
+}
+
+/// The keyboard link during a read. Ends the read when QK Config opens or the cable is pulled.
+struct Watched<'a, H: Host> {
+    link: Box<dyn Transport>,
+    host: &'a H,
+    ended: bool,
+}
+
+impl<H: Host> Transport for Watched<'_, H> {
+    fn send(&mut self, p: &Payload) -> Result<(), LinkError> {
+        // A section already under way is finished: leaving it open blocks the keyboard for 2 s.
+        if *p != protocol::commit() {
+            self.ended |= self.host.vendor_app_running();
+        }
+        if self.ended {
+            return Err(LinkError::Disconnected);
+        }
+        self.link.send(p)
+    }
+
+    fn receive(&mut self) -> Result<Payload, LinkError> {
+        self.link.receive()
+    }
+
+    fn pause(&mut self, ms: u64) {
+        const SLICE: u64 = 200;
+        let mut left = ms;
+        while left > SLICE && !self.ended {
+            self.link.pause(SLICE);
+            left -= SLICE;
+            self.ended = self.host.vendor_app_running() || !self.host.present();
+        }
+        if !self.ended {
+            self.link.pause(left);
+        }
+    }
 }
 
 impl<H: Host> Worker<H> {
     pub fn new(host: H) -> Self {
-        Worker { host, connection: Connection::Disconnected, snapshot: None }
+        Worker { host, connection: Connection::Disconnected, snapshot: None, reread: false }
     }
 
     pub fn connection(&self) -> &Connection {
@@ -63,7 +103,7 @@ impl<H: Host> Worker<H> {
 
     /// Asks for a new read at the next ticks.
     pub fn refresh(&mut self) {
-        self.connection = Connection::Disconnected;
+        self.reread = true;
     }
 
     /// One poll. Returns the connection if it changed. `Reading` is returned one tick
@@ -75,9 +115,12 @@ impl<H: Host> Worker<H> {
             Connection::Disconnected
         } else {
             match self.connection {
-                Connection::Ready | Connection::Failed { .. } => return None,
                 Connection::Reading => self.read(),
-                Connection::Disconnected | Connection::VendorAppRunning => Connection::Reading,
+                Connection::Ready | Connection::Failed { .. } if !self.reread => return None,
+                _ => {
+                    self.reread = false;
+                    Connection::Reading
+                }
             }
         };
         (next != self.connection).then(|| {
@@ -87,11 +130,15 @@ impl<H: Host> Worker<H> {
     }
 
     fn read(&mut self) -> Connection {
-        match self.host.open().and_then(|mut t| read_all(t.as_mut())) {
+        let result = self.host.open().and_then(|link| {
+            read_all(&mut Watched { link, host: &self.host, ended: false })
+        });
+        match result {
             Ok(snapshot) => {
                 self.snapshot = Some(snapshot);
                 Connection::Ready
             }
+            Err(_) if self.host.vendor_app_running() => Connection::VendorAppRunning,
             Err(LinkError::Disconnected) => Connection::Disconnected,
             Err(LinkError::Rejected) => Connection::Failed {
                 message: "The keyboard did not accept a read request. Unplug it, plug it back in, then try again.".into(),
@@ -152,6 +199,35 @@ mod tests {
         opens: u32,
         fault_after: Option<u32>,
         revision: Option<u16>,
+        /// QK Config starts after this many packets.
+        vendor_app_after: Option<u32>,
+        packets: u32,
+        /// Refuse every command, and unplug during the first long pause.
+        refuse_then_unplug: bool,
+        rested: u64,
+    }
+
+    /// The simulator, with events in the outside world while it is in use.
+    struct Spy(SimTransport, Arc<Mutex<World>>);
+
+    impl Transport for Spy {
+        fn send(&mut self, p: &Payload) -> Result<(), LinkError> {
+            let mut w = self.1.lock().unwrap();
+            w.packets += 1;
+            w.vendor_app |= w.vendor_app_after.is_some_and(|n| w.packets >= n);
+            self.0.send(p)
+        }
+        fn receive(&mut self) -> Result<Payload, LinkError> {
+            self.0.receive()
+        }
+        fn pause(&mut self, ms: u64) {
+            let mut w = self.1.lock().unwrap();
+            if w.refuse_then_unplug && ms >= 200 {
+                w.plugged_in = false;
+                w.rested += ms;
+            }
+            self.0.pause(ms);
+        }
     }
 
     #[derive(Clone, Default)]
@@ -170,7 +246,10 @@ mod tests {
             let mut sim = SimTransport::new();
             sim.fault = w.fault_after.map(Fault::DisconnectAfter);
             sim.revision = w.revision.unwrap_or(sim.revision);
-            Ok(Box::new(sim))
+            if w.refuse_then_unplug {
+                sim.fault = Some(Fault::Reject(u32::MAX));
+            }
+            Ok(Box::new(Spy(sim, self.0.clone())))
         }
     }
 
@@ -207,6 +286,46 @@ mod tests {
         w.refresh();
         assert_eq!(settle(&mut w), Connection::Disconnected);
         assert!(w.snapshot().is_some());
+    }
+
+    #[test]
+    fn read_again_after_unplugging_is_announced() {
+        let (host, mut w) = plugged_in();
+        settle(&mut w);
+        host.0.lock().unwrap().plugged_in = false;
+        w.refresh();
+        assert_eq!(w.tick(), Some(Connection::Disconnected));
+    }
+
+    #[test]
+    fn read_again_reads_again() {
+        let (host, mut w) = plugged_in();
+        settle(&mut w);
+        w.refresh();
+        assert_eq!(w.tick(), Some(Connection::Reading));
+        assert_eq!(w.tick(), Some(Connection::Ready));
+        assert_eq!(w.tick(), None);
+        assert_eq!(host.0.lock().unwrap().opens, 2);
+    }
+
+    #[test]
+    fn vendor_app_opened_during_a_read_stops_it_after_the_current_section() {
+        let (host, mut w) = plugged_in();
+        host.0.lock().unwrap().vendor_app_after = Some(3);
+        w.tick();
+        assert_eq!(w.tick(), Some(Connection::VendorAppRunning));
+        // Packet 3 is the second section's request, packet 4 its commit.
+        assert_eq!(host.0.lock().unwrap().packets, 4);
+        assert!(w.snapshot().is_none());
+    }
+
+    #[test]
+    fn unplugging_during_a_long_rest_is_noticed_quickly() {
+        let (host, mut w) = plugged_in();
+        host.0.lock().unwrap().refuse_then_unplug = true;
+        w.tick();
+        assert_eq!(w.tick(), Some(Connection::Disconnected));
+        assert!(host.0.lock().unwrap().rested <= 400);
     }
 
     #[test]

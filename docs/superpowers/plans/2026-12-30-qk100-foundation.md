@@ -429,3 +429,18 @@ Expected: Fn+F12 raises the volume, F12 alone is unchanged. Unplug and replug: s
 
 - [ ] **Step 7: Record all results in `hardware-checks.md`. If any step differed from its expected result, stop writing to the keyboard and return to analysis.**
 - [ ] **Step 8: Commit:** `test: confirm key layer writes on hardware`
+
+## Carried Over
+
+Found in the final review and left for the next plan:
+
+- After a failed start of a write, wait 2.2 seconds before any other command, so a late command cannot be stored as key data.
+- A keyboard that is present but cannot be opened shows "Disconnected"; it needs its own message.
+- Two identical reads with a wrong checksum are accepted for every section; limit that to macros.
+- `probe restore` should save the current layers first and need `--yes`.
+- If listing processes fails, the app assumes QK Config is closed.
+- The view-only note should name the vendor's updater. Check first how the updater and this app behave together.
+- Reduce `core:default` to `core:event:default`.
+- Check whether the installer includes `probe`; leave it out if so.
+- Add a test that the Rust state matches the TypeScript types.
+- Before the app can write: enforce `writable`, and save a backup before the first write.

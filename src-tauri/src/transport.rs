@@ -109,6 +109,40 @@ impl Transport for HidTransport {
     }
 }
 
+/// Held while a program may talk to the keyboard. Two at once would disturb each other.
+pub struct Claim(windows_sys::Win32::Foundation::HANDLE);
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        // SAFETY: the handle came from CreateMutexW and is closed once.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
+    }
+}
+
+/// None if this app or the probe tool already holds the keyboard.
+pub fn claim() -> Option<Claim> {
+    claim_named("qk100-configurator")
+}
+
+fn claim_named(name: &str) -> Option<Claim> {
+    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+
+    let name = wide(name);
+    // SAFETY: the name is NUL-terminated and outlives the call.
+    let (handle, error) = unsafe { (CreateMutexW(std::ptr::null(), 0, name.as_ptr()), GetLastError()) };
+    if handle.is_null() {
+        return None;
+    }
+    let claim = Claim(handle);
+    (error != ERROR_ALREADY_EXISTS).then_some(claim)
+}
+
+/// NUL-terminated UTF-16, as Windows functions expect.
+pub fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
 /// Whether QK Config is running. Two programs sending commands could corrupt a transfer.
 pub fn vendor_app_running() -> bool {
     process_running("DeviceDriver.exe")
@@ -156,6 +190,16 @@ mod tests {
         let mut other_vendor = ok;
         other_vendor.iter_mut().for_each(|c| c.vid = 0x1234);
         assert!(pick_command_interface(&other_vendor).is_none());
+    }
+
+    #[test]
+    fn only_one_program_can_claim_the_keyboard() {
+        let name = format!("qk100-test-{}", std::process::id());
+        let first = claim_named(&name);
+        assert!(first.is_some());
+        assert!(claim_named(&name).is_none());
+        drop(first);
+        assert!(claim_named(&name).is_some());
     }
 
     #[test]

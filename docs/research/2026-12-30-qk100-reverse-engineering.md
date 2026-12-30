@@ -106,6 +106,11 @@ Reported by the user: it opens, never closes, and cannot be closed until the who
 - The caller ignores how the window was closed. It saves the choices and queues a clock sync regardless. [O]
 - Apply does ask the window to close, so why it stays open is [U]. It was not reproduced.
 
+## When a keymap write erases
+
+- Accepting op `11` erases nothing: the accept routine `3772` returns without calling the erase routine. [O]
+- The data routine `34C0` erases a 1 KB page when a data packet lands on its start, then stores 64 bytes per packet. Each layer has its own page, so the first packet erases the layer. [O]
+
 ## Media keys and the F-row
 
 - The firmware's key handler (`27DA`) passes F1 to F12 through unchanged. It has no F-row to media conversion.

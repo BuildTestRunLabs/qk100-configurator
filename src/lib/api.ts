@@ -35,6 +35,12 @@ export const refresh = () => invoke<void>("refresh");
 
 /** Calls `update` with the current state, then on every change. */
 export async function watchState(update: (state: AppState) => void) {
-  await listen<AppState>("state", (event) => update(event.payload));
-  update(await invoke<AppState>("get_state"));
+  let changed = false;
+  await listen<AppState>("state", (event) => {
+    changed = true;
+    update(event.payload);
+  });
+  const state = await invoke<AppState>("get_state");
+  // An event that arrived meanwhile is newer.
+  if (!changed) update(state);
 }

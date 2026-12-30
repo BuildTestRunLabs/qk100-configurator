@@ -6,7 +6,7 @@ use std::path::Path;
 use qk100_configurator_lib::backup;
 use qk100_configurator_lib::device::{read_layer, read_section, write_layer};
 use qk100_configurator_lib::protocol::{DeviceInfo, Section, parse_device_info};
-use qk100_configurator_lib::transport::{HidTransport, vendor_app_running};
+use qk100_configurator_lib::transport::{HidTransport, claim, vendor_app_running};
 
 const EXPECTED: DeviceInfo = DeviceInfo { vid: 0x05AC, pid: 0x024F, revision: 0x0127 };
 
@@ -17,6 +17,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     if vendor_app_running() {
         return Err("QK Config is running. Close it first.".into());
     }
+    let _claim = claim().ok_or("The QK100 app is open. Close it first.")?;
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["read"] => read(&mut open()?),
         ["backup"] => {

@@ -86,8 +86,10 @@
     border-radius: 0.7cqw;
     background: var(--key);
     color: var(--text);
-    font: 500 1.45cqw/1.15 inherit;
     font-family: inherit;
+    font-size: 1.45cqw;
+    font-weight: 500;
+    line-height: 1.15;
     cursor: pointer;
   }
   .long {

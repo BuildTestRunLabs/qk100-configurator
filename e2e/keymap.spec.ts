@@ -15,9 +15,9 @@ const factory = {
 const ready = { connection: { state: "ready" }, snapshot: factory };
 
 /** Opens the app against a stand-in for the Rust side. */
-async function open(page: Page, state: unknown) {
+async function open(page: Page, state: unknown, delay = 0) {
   await page.addInitScript(
-    ([state, keys]) => {
+    ([state, keys, delay]) => {
       const w = window as any;
       const calls: string[] = (w.calls = []);
       let handler = 0;
@@ -29,14 +29,17 @@ async function open(page: Page, state: unknown) {
         },
         async invoke(command: string, args: any) {
           calls.push(command);
-          if (command === "get_state") return state;
+          if (command === "get_state") {
+            await new Promise((done) => setTimeout(done, delay as number));
+            return state;
+          }
           if (command === "get_layout") return keys;
           if (command === "plugin:event|listen") handler = args.handler;
         },
       };
       w.push = (payload: unknown) => w[`_${handler}`]({ event: "state", id: 1, payload });
     },
-    [state, data("layout").keys],
+    [state, data("layout").keys, delay],
   );
   await page.goto("/");
 }
@@ -50,6 +53,25 @@ test("shows 99 keys and switches layer", async ({ page }) => {
   await page.getByRole("radio", { name: "1 Fn" }).check();
   await expect(page.getByRole("button", { name: "Q, BT1", exact: true })).toBeVisible();
   await expect(page.getByText("Connected, firmware 1.27")).toBeVisible();
+});
+
+test("a change during start-up is not overwritten by the older state", async ({ page }) => {
+  await open(page, { connection: { state: "reading" }, snapshot: null }, 500);
+  await page.waitForFunction(() => (window as any).calls.includes("get_state"));
+  await push(page, ready);
+  await expect(page.getByText("Connected, firmware 1.27")).toBeVisible();
+  await page.waitForTimeout(700);
+  await expect(page.getByText("Connected, firmware 1.27")).toBeVisible();
+});
+
+test("key text grows with the window", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page, ready);
+  const size = (name: string) =>
+    page.getByRole("button", { name, exact: true }).locator("span").evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  const letter = await size("Q, Q");
+  expect(letter).toBeGreaterThan(20);
+  expect(letter).toBeGreaterThan(await size("Space, Space"));
 });
 
 test("disconnected keeps the map, marked old, and recovers", async ({ page }) => {
@@ -100,7 +122,7 @@ test("works by keyboard alone", async ({ page }) => {
 });
 
 for (const scheme of ["light", "dark"] as const) {
-  test(`fits the smallest window and reads well in ${scheme}`, async ({ page }) => {
+  test(`fits and reads well in ${scheme}`, async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 720 });
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, ready);

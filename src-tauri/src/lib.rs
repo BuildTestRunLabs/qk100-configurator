@@ -58,7 +58,30 @@ fn refresh(shared: State<Shared>) {
     let _ = shared.refresh.send(());
 }
 
+/// Brings the open window forward, or explains why this copy closes.
+fn show_running_copy() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+    let title = transport::wide("QK100 Configurator");
+    let text = transport::wide("Another program is using the keyboard. Close it, then try again.");
+    // SAFETY: both strings are NUL-terminated and outlive the calls; null is allowed elsewhere.
+    unsafe {
+        let window = FindWindowW(std::ptr::null(), title.as_ptr());
+        if window.is_null() {
+            MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONINFORMATION);
+            return;
+        }
+        if IsIconic(window) != 0 {
+            ShowWindow(window, SW_RESTORE);
+        }
+        SetForegroundWindow(window);
+    }
+}
+
 pub fn run() {
+    let Some(_claim) = transport::claim() else {
+        return show_running_copy();
+    };
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![get_state, get_layout, refresh])
         .setup(|app| {
