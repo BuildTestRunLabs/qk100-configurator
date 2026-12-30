@@ -40,3 +40,33 @@ Not checked yet: lighting, macro and settings writes, clock, screen upload, and 
 | Fn+F12, F12 alone, another Fn shortcut, then replug and Fn+F12 again | Volume up; the rest unchanged | Pass, reported by the user |
 
 Volume Up on Fn+F12 was kept.
+
+## Key editing in the app, 2026-12-30, firmware 1.27
+
+"Read" means confirmed from a backup the app took before the next save, or from a separate read. "User" means reported by the user.
+
+| Check | Expected | Result |
+|---|---|---|
+| Fn + F7 to F12 as media keys | Previous, play, next, mute, volume down, volume up | Pass (user, read) |
+| Caps Lock to Left Ctrl, use it, undo, save | Works, then back to Caps Lock | Pass (user, read). Each save changed only that key |
+| Fn + Esc switch on layer 2 | Turns media keys on F7 to F12 on and off | Pass (user, read) |
+| Change from one media option to the other | One choice replaces the other | **Failed at first**: choices were only added, never removed, and the app did not show which was in use. Fixed; the second try passed (user, read) |
+| Unplug and replug | Keys kept, app reconnects by itself | Pass (user) |
+| Layer switch after a replug | Unknown before | The user reported that settings held. Taken as "a switched-on layer may stay on", so the app warns |
+| QK Config opened beside the app | App asks to close it, Apply off, draft kept | Pass (user) |
+| Restore default keys, Apply | Factory keys | Pass (user, read) |
+| Restore a backup, Apply | Keys from the backup | User reports a pass. The read after it matches the "Hold Fn" choice, not the newest backup, so this is not confirmed by a read. In a test, all 12 real backups restore exactly |
+| Key test | Every key lights except Fn | Pass (user) |
+| Lighting, settings and macro sections after 12 saves | Unchanged | Pass (read) |
+
+Kept on the keyboard: Fn + F7 to F12 as media keys, nothing else changed from the factory keys.
+
+Not checked: pulling the cable during a save, on purpose. The simulator covers it.
+
+### Timing
+
+| Measure | Target | Result |
+|---|---|---|
+| Release build, start to keys drawn, 3 runs | 1.5 s | **Missed**: 2.7 s for the first start, then 1.9 and 2.0 s. The window itself appears within 0.1 s (0.7 s the first time). A full read of the keyboard takes about 1.8 s with `probe`, and the keys are drawn only after it |
+| Saving one layer, from the start of the backup read to the end | None set | About 1.3 s, from the file times of one save |
+| Response to a click | 100 ms | Not measured |
