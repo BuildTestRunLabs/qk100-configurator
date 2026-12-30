@@ -97,12 +97,14 @@ Tauri setup, the commands, and the `state` event.
 | Symbol | Purpose |
 |--------|---------|
 | `edit`, `discard`, `undo`, `redo` | Return a new draft |
+| `put` | Layers with edits in place |
 | `changes`, `view` | Edits that differ from the keyboard; layers as they would be after saving |
 
 ## src/lib/guards.ts
 | Symbol | Purpose |
 |--------|---------|
 | `resolve` | The code a key sends while given layers are on |
+| `closeAction` | What the close button does: close, ask or wait |
 | `warnings`, `needsConfirm` | Ways the user could get stuck; functions that ask first |
 | `mediaOnFn`, `mediaSwitch`, `fillFrom` | Presets, and edits from a whole set of layers |
 
@@ -115,11 +117,14 @@ The drawn keyboard. `move` picks the next key for an arrow press.
 ## src/lib/capture.ts, KeyTest.svelte
 `captureKeys` takes key presses away from the page, for Record and the key test. `KeyTest` tracks held and tested keys.
 
+## src/lib/Backups.svelte
+The Restore panel: default keys and the list of backups.
+
 ## src/lib/KeyPicker.svelte, ChangeBar.svelte, Confirm.svelte
 Function search and Record for the selected key; undo, redo, discard and apply; the one kind of pop-up.
 
 ## src/App.svelte
-Window layout, the draft, and the save flow: `pick` and `reset` edit the draft, `apply` asks about `warnings`, `save` sends.
+Window layout, the draft, and the save flow: `pick` and `reset` edit the draft, `apply` asks about `warnings`, `save` sends, `restore` and `restoreBackup` fill the draft, `useMine` and `useBefore` answer an unfinished save, `askToClose` guards the close button.
 
 ## e2e/
 `app.ts` is the stand-in for the Rust side and shared helpers. The `*.spec.ts` files are browser tests, including contrast and overflow checks.

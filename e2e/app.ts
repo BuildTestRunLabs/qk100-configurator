@@ -45,7 +45,8 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
         list_backups: () => [],
         get_unfinished: () => null,
         "plugin:event|listen": (args) => {
-          handler = args.handler;
+          if (args.event === "state") handler = args.handler;
+          else w.closeHandler = args.handler;
           return 1;
         },
         apply_keys: async ({ edits }) => {
@@ -68,7 +69,11 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
         },
         async invoke(command: string, args: any) {
           w.calls.push(command);
-          if (command in replies) return replies[command];
+          if (command in replies) {
+            const reply = replies[command] as any;
+            if (reply?.error) throw reply.error;
+            return reply;
+          }
           return commands[command]?.(args);
         },
       };
@@ -84,6 +89,10 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
 
 export const push = (page: Page, state: unknown) => page.evaluate((s) => (window as any).push(s), state);
 export const setSave = (page: Page, mode: SaveMode) => page.evaluate((m) => ((window as any).saveMode = m), mode);
+/** Presses the window's close button. */
+export const closeWindow = (page: Page) =>
+  page.evaluate(() => (window as any)[`_${(window as any).closeHandler}`]({ event: "tauri://close-requested", id: 2, payload: null }));
+export const closed = async (page: Page) => (await calls(page)).filter((c) => c === "plugin:window|destroy").length;
 export const finish = (page: Page) => page.evaluate(() => (window as any).finish());
 export const saves = (page: Page): Promise<{ layer: number; position: number; code: number }[][]> =>
   page.evaluate(() => (window as any).saves);

@@ -1,9 +1,24 @@
 <script lang="ts">
-  import { applyKeys, getFactory, getLayout, refresh, watchState, type AppState, type KeyEdit, type KeyShape } from "./lib/api";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import {
+    applyKeys,
+    dismissUnfinished,
+    getFactory,
+    getLayout,
+    getUnfinished,
+    loadBackup,
+    refresh,
+    watchState,
+    type AppState,
+    type KeyEdit,
+    type KeyShape,
+    type Unfinished,
+  } from "./lib/api";
+  import Backups from "./lib/Backups.svelte";
   import ChangeBar from "./lib/ChangeBar.svelte";
   import Confirm from "./lib/Confirm.svelte";
   import * as draft from "./lib/draft";
-  import { mediaOnFn, mediaSwitch, needsConfirm, warnings } from "./lib/guards";
+  import { closeAction, fillFrom, mediaOnFn, mediaSwitch, needsConfirm, warnings } from "./lib/guards";
   import { label } from "./lib/keycodes";
   import KeyMap from "./lib/KeyMap.svelte";
   import KeyPicker from "./lib/KeyPicker.svelte";
@@ -18,15 +33,38 @@
   let edits = $state.raw(draft.empty);
   let layer = $state(0);
   let selected = $state<number | null>(null);
-  let panel = $state<"key" | "media" | "test">("key");
+  let panel = $state<"key" | "media" | "test" | "restore">("key");
   let test = $state.raw<{ held: ReadonlySet<number>; seen: ReadonlySet<number> }>({ held: new Set(), seen: new Set() });
   let saving = $state(false);
+  /** The user closed the window during a save. */
+  let closing = false;
+  let unfinished = $state.raw<Unfinished | null>(null);
   let message = $state.raw<{ text: string; failed: boolean } | null>(null);
   let question = $state.raw<{ title: string; lines: string[]; action: string; onaction: () => void } | null>(null);
 
   getLayout().then((k) => (keys = k));
   getFactory().then((f) => (factory = f));
   watchState((s) => (app = s));
+  getUnfinished().then((u) => (unfinished = u));
+
+  const appWindow = getCurrentWindow();
+  appWindow.onCloseRequested((event) => {
+    const action = closeAction(saving, changes.length > 0);
+    if (action === "close") return;
+    event.preventDefault();
+    if (action === "ask") return askToClose();
+    closing = true;
+    message = { text: "Closing once the save is finished", failed: false };
+  });
+
+  function askToClose(reason?: string) {
+    question = {
+      title: "Close without saving?",
+      lines: [...(reason ? [reason] : []), `${changes.length === 1 ? "1 unsaved change" : `${changes.length} unsaved changes`} will be lost.`],
+      action: "Close without saving",
+      onaction: () => appWindow.destroy(),
+    };
+  }
 
   const version = (revision: number) => `${revision >> 8}.${(revision & 0xff).toString(16).padStart(2, "0")}`;
 
@@ -94,7 +132,7 @@
     if (factory.length) change([{ layer, position, code: factory[layer][position] }]);
   }
 
-  function toggle(name: "media" | "test") {
+  function toggle(name: "media" | "test" | "restore") {
     panel = panel === name ? "key" : name;
     test = { held: new Set(), seen: new Set() };
     // The test shows what the keyboard sends now, on the base layer.
@@ -104,6 +142,39 @@
   function preset(list: KeyEdit[]) {
     change(list);
     layer = 1;
+  }
+
+  /** Puts restored keys in the draft. False if the keyboard already has them. */
+  function restore(list: KeyEdit[]): boolean {
+    change(list);
+    if (changes.length) return true;
+    message = { text: "The keyboard already has these keys.", failed: false };
+    return false;
+  }
+
+  async function restoreBackup(file: string): Promise<boolean> {
+    try {
+      return restore(fillFrom(await loadBackup(file)));
+    } catch (reason) {
+      message = { text: String(reason), failed: true };
+      return true;
+    }
+  }
+
+  function forget() {
+    unfinished = null;
+    dismissUnfinished();
+  }
+
+  // The app keeps the record until a save succeeds, so closing before Apply does not lose it.
+  function useMine({ edits }: Unfinished) {
+    if (restore(edits)) unfinished = null;
+    else forget();
+  }
+
+  async function useBefore({ backup }: Unfinished) {
+    if (!(await restoreBackup(backup))) forget();
+    else if (!message?.failed) unfinished = null;
   }
 
   function apply() {
@@ -121,17 +192,27 @@
     if (saving || blocked || !changes.length) return;
     saving = true;
     message = null;
+    const sent = changes;
     try {
-      await applyKeys(changes);
+      await applyKeys(sent);
+      // The keyboard's own report can arrive after this.
+      if (app.snapshot) app = { ...app, snapshot: { ...app.snapshot, layers: draft.put(app.snapshot.layers, sent) } };
+      unfinished = null;
       message = { text: "Saved to the keyboard", failed: false };
     } catch (reason) {
       message = { text: String(reason), failed: true };
     } finally {
       saving = false;
     }
+    if (!closing) return;
+    closing = false;
+    if (changes.length) askToClose(message?.failed ? message.text : undefined);
+    else appWindow.destroy();
   }
 
   function shortcut(event: KeyboardEvent) {
+    // Reloading the page would drop the draft.
+    if (event.key === "F5" || (event.ctrlKey && event.key.toLowerCase() === "r")) return event.preventDefault();
     // Text boxes have their own undo, and pop-ups come first.
     if (!event.ctrlKey || event.altKey || question || event.target instanceof HTMLInputElement) return;
     const name = event.key.toLowerCase();
@@ -142,7 +223,13 @@
   }
 </script>
 
-<svelte:window onkeydown={shortcut} />
+<svelte:window
+  onkeydown={shortcut}
+  oncontextmenu={(event) => {
+    // The browser menu has Reload in it. Text boxes keep theirs for pasting.
+    if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+  }}
+/>
 
 <div class="app">
   <nav aria-label="Sections">
@@ -167,6 +254,7 @@
         <div class="tools">
           <button aria-pressed={panel === "media"} onclick={() => toggle("media")}>Media keys</button>
           <button aria-pressed={panel === "test"} onclick={() => toggle("test")}>Key test</button>
+          <button aria-pressed={panel === "restore"} onclick={() => toggle("restore")}>Restore</button>
         </div>
       </header>
       <div class="map">
@@ -194,6 +282,8 @@
             <span>Fn + Esc turns F7 to F12 into media keys, and back again. Uses layer 2 and replaces what is on it.</span>
           </button>
         </section>
+      {:else if panel === "restore"}
+        <Backups {saving} onfactory={() => restore(fillFrom(factory))} onbackup={restoreBackup} />
       {:else if panel === "test"}
         <KeyTest
           codes={keys.map((k) => saved[0][k.position]).filter((c) => c !== 0xe6)}
@@ -223,12 +313,22 @@
     {/if}
   </main>
 
-  {#if message}
-    <p class={["message", { failed: message.failed }]} role={message.failed ? "alert" : "status"}>
-      <span>{message.text}</span>
-      <button onclick={() => (message = null)}>Dismiss</button>
-    </p>
-  {/if}
+  <div class="notices">
+    {#if unfinished && saved}
+      <div class="message" role="status">
+        <span>The last save did not finish. What should the keys be?</span>
+        <button onclick={() => useMine(unfinished!)}>Use my changes</button>
+        <button onclick={() => useBefore(unfinished!)}>Use the keys from before</button>
+        <button onclick={forget}>Keep it as it is</button>
+      </div>
+    {/if}
+    {#if message}
+      <p class={["message", { failed: message.failed }]} role={message.failed ? "alert" : "status"}>
+        <span>{message.text}</span>
+        <button onclick={() => (message = null)}>Dismiss</button>
+      </p>
+    {/if}
+  </div>
 
   <footer>
     <span class="dot {connection.state}" aria-hidden="true"></span>
@@ -425,12 +525,14 @@
   .message {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    gap: 8px;
     margin: 0;
     padding: 6px 28px;
     border-top: 1px solid var(--line);
     background: var(--hover);
+  }
+  .message span {
+    flex: 1;
   }
   .message.failed {
     border-top: 2px solid light-dark(#c4460a, #ff9a62);

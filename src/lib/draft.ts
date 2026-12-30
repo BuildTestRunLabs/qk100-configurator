@@ -54,7 +54,12 @@ export function changes(d: Draft, saved: number[][]): KeyEdit[] {
 
 /** The layers as they would be after saving. */
 export function view(d: Draft, saved: number[][]): number[][] {
-  const layers = saved.map((l) => [...l]);
-  for (const e of changes(d, saved)) layers[e.layer][e.position] = e.code;
-  return layers;
+  return put(saved, changes(d, saved));
+}
+
+/** A copy of the layers with the edits in place. */
+export function put(layers: number[][], edits: KeyEdit[]): number[][] {
+  const copy = layers.map((l) => [...l]);
+  for (const e of edits) copy[e.layer][e.position] = e.code;
+  return copy;
 }

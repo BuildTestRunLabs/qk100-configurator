@@ -61,3 +61,7 @@ export const fillFrom = (layers: number[][]): KeyEdit[] =>
   layers.flatMap((codes, layer) => used(codes).map((position) => ({ layer, position, code: codes[position] })));
 
 const used = (codes: number[]) => [...codes.keys()].filter((p) => p < POSITIONS && codes[p] !== 0);
+
+/** What the window's close button does now. */
+export const closeAction = (saving: boolean, unsaved: boolean): "close" | "ask" | "wait" =>
+  saving ? "wait" : unsaved ? "ask" : "close";

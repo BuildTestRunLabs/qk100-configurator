@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import type { KeyEdit } from "./api";
-import { fillFrom, mediaOnFn, mediaSwitch, needsConfirm, resolve, warnings } from "./guards";
+import { closeAction, fillFrom, mediaOnFn, mediaSwitch, needsConfirm, resolve, warnings } from "./guards";
 import { codeFromKey, groups, label } from "./keycodes";
 
 const read = (name: string) => JSON.parse(readFileSync(`src-tauri/data/${name}.json`, "utf8"));
@@ -96,4 +96,11 @@ test("every drawn factory key can be recorded, except Fn", () => {
   expect(codeFromKey("ControlRight")).toBe(0xa4);
   expect(codeFromKey("AudioVolumeUp")).toBe(0xb9);
   expect(codeFromKey("Fn")).toBeUndefined();
+});
+
+test("closing waits for a save, then asks about unsaved changes", () => {
+  expect(closeAction(false, false)).toBe("close");
+  expect(closeAction(false, true)).toBe("ask");
+  expect(closeAction(true, false)).toBe("wait");
+  expect(closeAction(true, true)).toBe("wait");
 });
