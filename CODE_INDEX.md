@@ -11,7 +11,7 @@ Packet building and parsing. No I/O.
 | `read_request`, `write_request`, `clock_request` | Command packets with parameters |
 | `clock` | The data packet that sets the clock |
 | `begin`, `commit`, `finish` | Session control packets |
-| `is_ack`, `checksum` | Whether a reply accepts the command; the sum a commit reply carries |
+| `is_ack`, `is_pending`, `checksum` | Whether a reply accepts the command; the sum a commit reply carries |
 | `parse_device_info` | USB IDs and revision from op `05` |
 
 ## src-tauri/src/keymap.rs

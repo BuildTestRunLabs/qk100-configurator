@@ -90,9 +90,13 @@ pub fn finish() -> Payload {
 }
 
 /// A reply repeats the command with byte 3 set to 1 if accepted, `FF` if refused.
-/// `00` means the keyboard has not processed it yet.
 pub fn is_ack(sent: &Payload, reply: &Payload) -> bool {
     reply[..3] == sent[..3] && reply[3] == 1
+}
+
+/// Byte 3 is still 0: the keyboard has not processed the command yet.
+pub fn is_pending(sent: &Payload, reply: &Payload) -> bool {
+    reply[..3] == sent[..3] && reply[3] == 0
 }
 
 /// The byte sum of the last transfer, carried by the reply to `commit`.

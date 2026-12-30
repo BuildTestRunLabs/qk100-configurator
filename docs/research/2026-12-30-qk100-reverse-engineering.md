@@ -141,6 +141,7 @@ Found on 2026-12-30 while planning the lighting stage. Corrects design sections 
 | Accepting op `13` or `17` | Erases the section at once, before any data (`3772`). Op `11` does not | O |
 | Lights changed with the keyboard's own keys | Kept at `8000`, which no read op returns. Op `12` returns what a PC last wrote | O |
 | Clock packet | Byte 2 = `5A` sets the time from bytes 3 to 8 and the weekday from byte 10. Byte 0 = `5A` also changes a screen selection, so leave it 0 (`327C`) | O |
+| Busy after a clock packet | The commit that follows is answered with byte 3 = `00` at first, and `01` about 16 ms after it is sent. `00` means not processed yet, so ask again; it is not a refusal | Seen on the keyboard |
 | After a clock packet | The screen page is reset and redrawn. An animation may stop showing | I |
 | What is lit | Six RGB lights in the bar above the screen, three on each side. This board has no lights under the keys (reported by the user; the firmware drives six) | O |
 | Colour of effect 5 (Scan) | `530A` and `58A8` use one of 8 built-in colours if the colour number at `20000191` is below 8, else the rainbow. They never read the stored RGB or byte 8. `3460` sets the number to `FF` when lighting is loaded, so a PC write gives the rainbow. Only events `99` and `9A` (Light Clr+ and Light Clr-) are seen to change it | O |

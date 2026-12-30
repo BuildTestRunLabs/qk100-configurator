@@ -12,13 +12,21 @@ const SETTLE: u64 = 36;
 /// The keyboard drops an unfinished transfer after 2000 ms of silence. Any sooner, a retry fails too.
 const RECOVERY: u64 = 2200;
 const ATTEMPTS: u32 = 3;
+/// Longest wait for a command to be processed. Setting the clock redraws the screen first.
+const BUSY: u64 = 1000;
 
 /// Sends one command and returns the keyboard's reply if it was accepted.
 fn command(t: &mut dyn Transport, p: &Payload) -> Result<Payload, LinkError> {
     t.pause(GAP);
     t.send(p)?;
     t.pause(GAP);
-    let reply = t.receive()?;
+    let mut reply = t.receive()?;
+    let mut waited = 0;
+    while protocol::is_pending(p, &reply) && waited < BUSY {
+        t.pause(GAP);
+        waited += GAP;
+        reply = t.receive()?;
+    }
     if protocol::is_ack(p, &reply) {
         Ok(reply)
     } else {
@@ -437,6 +445,25 @@ mod tests {
         assert_eq!(sim.clock, Some(protocol::clock(2026, 12, 30, 14, 5, 1, 3)));
         assert_eq!(ops(&sim), [0x18, 0x18, 0x28, 0x02]);
         assert!(sim.waited_ms > 2000);
+    }
+
+    #[test]
+    fn a_keyboard_that_is_still_busy_is_waited_for() {
+        let now = || protocol::clock(2026, 12, 30, 14, 5, 9, 3);
+        let mut sim = SimTransport::new();
+        sim.busy = 20;
+        assert_eq!(set_clock(&mut sim, &now, &|| false), Ok(()));
+        assert_eq!(ops(&sim), [0x18, 0x28, 0x02]);
+        assert!(sim.waited_ms < 1000);
+    }
+
+    #[test]
+    fn a_keyboard_that_stays_busy_is_not_waited_for_without_end() {
+        let now = || protocol::clock(2026, 12, 30, 14, 5, 9, 3);
+        let mut sim = SimTransport::new();
+        sim.busy = 100_000;
+        assert_eq!(set_clock(&mut sim, &now, &|| false), Err(LinkError::Rejected));
+        assert!(sim.waited_ms < 12_000);
     }
 
     #[test]

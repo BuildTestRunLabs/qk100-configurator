@@ -36,6 +36,8 @@ pub struct SimTransport {
     pub sum_offset: u32,
     /// The last clock packet.
     pub clock: Option<Payload>,
+    /// Times the command after a clock packet is seen as not processed yet, while the screen is redrawn.
+    pub busy: usize,
     /// What is being written and packets received so far. None: the clock.
     writing: Option<(Option<Section>, usize)>,
     replies: VecDeque<Payload>,
@@ -64,6 +66,7 @@ impl SimTransport {
             corrupt_writes: 0,
             sum_offset: 0,
             clock: None,
+            busy: 1,
             writing: None,
             replies: VecDeque::new(),
             sum: 0,
@@ -185,6 +188,11 @@ impl Transport for SimTransport {
             reply = [0; 64];
         }
         self.replies = VecDeque::from([reply]);
+        if self.clock.is_some() && p[1] == 0x02 {
+            for _ in 0..self.busy {
+                self.replies.push_front(*p);
+            }
+        }
         let data = data.unwrap_or_default();
         // The firmware also counts one packet past the end; erased flash is FF.
         self.sum = data.iter().map(|b| *b as u32).sum::<u32>() + 64 * 0xFF;
