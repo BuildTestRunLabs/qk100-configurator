@@ -36,5 +36,6 @@ Not checked yet: every write, clock, screen upload, and which effect number has 
 | Read all sections after it | Only layer 3 differs; position 1 is `04`, byte 191 is `A5` | Pass |
 | `probe restore <backup>` | Only layer 3 written | Pass |
 | Read all sections after it | All 7 equal the backup | Pass |
+| `probe set 1 13 B9 --yes`, then read all | Only layer 1 differs: Fn+F12 is `B9`, marker set | Pass |
 
 Not checked yet: whether a key on a layer in use takes effect, and whether it survives a replug.
