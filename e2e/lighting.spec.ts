@@ -1,0 +1,220 @@
+import AxeBuilder from "@axe-core/playwright";
+import { test, type Page } from "@playwright/test";
+import { assign, button, calls, expect, fits, keys, open, overflow, push, ready, saves, snapshot } from "./app";
+
+const light = async (page: Page, state: unknown = ready) => {
+  await open(page, state);
+  await button(page, "Light bar").click();
+};
+const effect = (page: Page, name: string) => page.getByRole("radio", { name, exact: true });
+const syncs = async (page: Page) => (await calls(page)).filter((c) => c === "set_clock").length;
+
+test("pages switch and keep the unsaved changes", async ({ page }) => {
+  await open(page, ready);
+  await assign(page, "F12, F12", "vol+", "Vol+ (volume up)");
+  await button(page, "Light bar").click();
+  await expect(page.getByRole("heading", { name: "Light bar" })).toBeVisible();
+  await expect(button(page, "Light bar")).toHaveAttribute("aria-current", "page");
+  await effect(page, "Wave").check();
+  await expect(page.getByText("2 unsaved changes")).toBeVisible();
+  await button(page, "Keys").click();
+  await expect(keys(page)).toHaveCount(99);
+  await expect(page.getByText("2 unsaved changes")).toBeVisible();
+});
+
+test("the effect in use and the one not applied yet are marked", async ({ page }) => {
+  await light(page);
+  await expect(effect(page, "Bright")).toBeChecked();
+  await expect(page.locator("label", { hasText: "Bright" }).getByText("On the keyboard now")).toBeVisible();
+  await effect(page, "Breathe").check();
+  await expect(page.locator("label", { hasText: "Breathe" }).getByText("Not applied yet")).toBeVisible();
+});
+
+test("Apply sends exactly the lighting changes", async ({ page }) => {
+  await light(page);
+  await effect(page, "Wave").check();
+  await page.getByRole("radio", { name: "Many colours" }).check();
+  await page.getByRole("slider", { name: "Brightness" }).fill("5");
+  await page.getByRole("slider", { name: "Speed" }).fill("1");
+  await button(page, "Apply").click();
+  await expect(page.getByText("Saved to the keyboard")).toBeVisible();
+  expect(await saves(page)).toEqual([
+    [
+      { layer: 4, position: 0, code: 1 },
+      { layer: 4, position: 8, code: 1 },
+      { layer: 4, position: 9, code: 5 },
+      { layer: 4, position: 10, code: 1 },
+    ],
+  ]);
+  await expect(page.getByText("No unsaved changes")).toBeVisible();
+});
+
+test("a new colour is one change", async ({ page }) => {
+  await light(page);
+  await page.getByLabel("Colour", { exact: true }).fill("#00ff80");
+  await expect(page.getByText("1 unsaved change", { exact: true })).toBeVisible();
+  await button(page, "Undo").click();
+  await expect(page.getByLabel("Colour", { exact: true })).toHaveValue("#ff0000");
+});
+
+test("only the controls an effect uses are shown", async ({ page }) => {
+  await light(page);
+  const colour = page.getByLabel("Colour", { exact: true });
+  const many = page.getByRole("radio", { name: "Many colours" });
+  const speed = page.getByRole("slider", { name: "Speed" });
+  const brightness = page.getByRole("slider", { name: "Brightness" });
+  for (const [name, shown] of [
+    ["Wave", [1, 1, 1, 1]],
+    ["Breathe", [1, 1, 1, 1]],
+    ["Cycle", [0, 0, 1, 1]],
+    ["Bright", [1, 0, 0, 1]],
+    ["Scan cycle", [0, 0, 1, 1]],
+    ["Off", [0, 0, 0, 0]],
+  ] as const) {
+    await effect(page, name).check();
+    expect([await colour.count(), await many.count(), await speed.count(), await brightness.count()], name).toEqual(shown);
+  }
+  await effect(page, "Wave").check();
+  await many.check();
+  await expect(colour).toHaveCount(0);
+});
+
+test("dragging a slider is one step to undo", async ({ page }) => {
+  await light(page);
+  const slider = page.getByRole("slider", { name: "Brightness" });
+  const box = (await slider.boundingBox())!;
+  await page.mouse.move(box.x + 8, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2, { steps: 12 });
+  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  await page.mouse.up();
+  await expect(slider).toHaveValue("5");
+  await button(page, "Undo").click();
+  await expect(slider).toHaveValue("1");
+  await expect(button(page, "Undo")).toBeDisabled();
+});
+
+test("both pages wait for their data", async ({ page }) => {
+  await light(page, { ...ready, snapshot: { ...snapshot, lighting: null, settings: null } });
+  await expect(page.getByText("Reading the keyboard...")).toBeVisible();
+  await button(page, "Settings").click();
+  await expect(page.getByText("Reading the keyboard...")).toBeVisible();
+  await push(page, ready);
+  await expect(page.getByRole("radio", { name: "5 minutes" })).toBeChecked();
+});
+
+test("other firmware can be looked at but not changed", async ({ page }) => {
+  await light(page, { ...ready, snapshot: { ...snapshot, writable: false } });
+  await expect(effect(page, "Wave")).toBeDisabled();
+  await button(page, "Settings").click();
+  await expect(page.getByRole("radio", { name: "1 minute" })).toBeDisabled();
+  await expect(button(page, "Set to this PC's time")).toBeDisabled();
+});
+
+test("settings are saved with Apply", async ({ page }) => {
+  await open(page, ready);
+  await button(page, "Settings").click();
+  await page.getByRole("radio", { name: "10 minutes" }).check();
+  await page.getByRole("radio", { name: "12 hours" }).check();
+  await page.getByRole("radio", { name: "Day/month" }).check();
+  await button(page, "Apply").click();
+  await expect(page.getByText("Saved to the keyboard")).toBeVisible();
+  expect(await saves(page)).toEqual([
+    [
+      { layer: 5, position: 6, code: 3 },
+      { layer: 5, position: 9, code: 1 },
+      { layer: 5, position: 10, code: 1 },
+    ],
+  ]);
+});
+
+test("the clock is set at once, without Apply", async ({ page }) => {
+  await open(page, ready);
+  await button(page, "Settings").click();
+  await button(page, "Set to this PC's time").click();
+  await expect(page.getByText("Clock set", { exact: true })).toBeVisible();
+  expect([await syncs(page), (await saves(page)).length]).toEqual([1, 0]);
+});
+
+test("a clock that cannot be set says why", async ({ page }) => {
+  await open(page, ready, 0, { set_clock: { error: "The keyboard did not accept the time." } });
+  await button(page, "Settings").click();
+  await button(page, "Set to this PC's time").click();
+  await expect(page.getByRole("alert")).toContainText("did not accept the time");
+});
+
+test("the clock is left alone unless it is kept in step", async ({ page }) => {
+  await page.clock.install();
+  await open(page, ready);
+  await expect(keys(page)).toHaveCount(99);
+  await page.clock.runFor("03:00:00");
+  expect(await syncs(page)).toBe(0);
+});
+
+test("a clock kept in step is set on connecting and once an hour", async ({ page }) => {
+  await page.clock.install();
+  await open(page, ready);
+  await button(page, "Settings").click();
+  await page.getByRole("checkbox", { name: "Keep it in step" }).check();
+  await expect.poll(() => syncs(page)).toBe(1);
+  await page.clock.runFor("00:58:00");
+  expect(await syncs(page)).toBe(1);
+  await page.clock.runFor("00:03:00");
+  expect(await syncs(page)).toBe(2);
+  // The PC slept for five hours.
+  await page.clock.fastForward("05:00:00");
+  await page.clock.runFor("00:02:00");
+  expect(await syncs(page)).toBe(3);
+  await push(page, { connection: { state: "disconnected" }, snapshot });
+  await push(page, ready);
+  await expect.poll(() => syncs(page)).toBe(4);
+  // Remembered at the next start.
+  await page.reload();
+  await expect.poll(() => syncs(page)).toBe(1);
+});
+
+test("a clock due during a save waits for its end", async ({ page }) => {
+  await page.clock.install();
+  await open(page, ready);
+  await button(page, "Settings").click();
+  await page.getByRole("checkbox", { name: "Keep it in step" }).check();
+  await expect.poll(() => syncs(page)).toBe(1);
+  await page.getByRole("radio", { name: "10 minutes" }).check();
+  await page.evaluate(() => ((window as any).saveMode = "hang"));
+  await button(page, "Apply").click();
+  await page.clock.runFor("01:05:00");
+  expect(await syncs(page)).toBe(1);
+  await page.evaluate(() => (window as any).finish());
+  await page.clock.runFor("00:02:00");
+  expect(await syncs(page)).toBe(2);
+});
+
+test("the light bar works by keyboard alone", async ({ page }) => {
+  await open(page, ready);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Light bar")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await effect(page, "Bright").focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(effect(page, "Cycle")).toBeChecked();
+  await page.getByRole("slider", { name: "Brightness" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByText("2 unsaved changes")).toBeVisible();
+});
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`light bar and settings fit and read well in ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 1100, height: 720 });
+    await light(page);
+    await effect(page, "Wave").check();
+    for (const name of ["Light bar", "Settings"]) {
+      await button(page, name).click();
+      expect(await overflow(page)).toEqual(fits);
+      expect(await page.locator("main").evaluate((m) => m.scrollHeight - m.clientHeight)).toBe(0);
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+      await page.screenshot({ path: `test-results/${name.replace(" ", "-")}-${colorScheme}.png` });
+    }
+  });
+}

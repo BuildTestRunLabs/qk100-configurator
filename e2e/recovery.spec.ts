@@ -41,7 +41,7 @@ test("restoring what the keyboard already holds says so", async ({ page }) => {
   await button(page, "Restore").click();
   await expect(page.getByText("No backups yet")).toBeVisible();
   await page.getByRole("button", { name: "Restore default keys" }).click();
-  await expect(page.getByText("The keyboard already has these keys.")).toBeVisible();
+  await expect(page.getByText("The keyboard already has all of this.")).toBeVisible();
 });
 
 test("a damaged backup shows a message and leaves the draft alone", async ({ page }) => {
@@ -69,7 +69,7 @@ test("an unfinished save is offered on start: use my changes", async ({ page }) 
 test("an unfinished save is offered on start: the keys from before", async ({ page }) => {
   await start(page, ready, { get_unfinished: unfinished });
   await button(page, "Use my changes").click();
-  await button(page, "Use the keys from before").click();
+  await button(page, "Use what was there before").click();
   await expect(page.getByText("No unsaved changes")).toBeVisible();
   expect(await saves(page)).toEqual([]);
   // Nothing differs on screen, but the keyboard still needs these keys.

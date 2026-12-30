@@ -49,6 +49,7 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
         get_layout: () => keys,
         get_factory: () => layers,
         list_backups: () => [],
+        set_clock: () => {},
         get_unfinished: () => w.unfinished,
         dismiss_unfinished: () => {
           w.unfinished = null;

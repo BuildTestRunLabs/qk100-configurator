@@ -9,22 +9,34 @@
     getUnfinished,
     loadBackup,
     refresh,
+    setClock,
     watchState,
     type AppState,
     type KeyEdit,
     type KeyShape,
+    type Snapshot,
   } from "./lib/api";
   import Backups from "./lib/Backups.svelte";
   import ChangeBar from "./lib/ChangeBar.svelte";
   import Confirm from "./lib/Confirm.svelte";
+  import { LIGHTING, SETTINGS, count, sectionsOf } from "./lib/device";
   import * as draft from "./lib/draft";
   import { closeAction, fillFrom, mediaKeys, mediaMode, needsConfirm, warnings, type MediaMode } from "./lib/guards";
   import { label } from "./lib/keycodes";
   import KeyMap from "./lib/KeyMap.svelte";
   import KeyPicker from "./lib/KeyPicker.svelte";
   import KeyTest from "./lib/KeyTest.svelte";
+  import LightBar from "./lib/LightBar.svelte";
+  import Settings from "./lib/Settings.svelte";
 
-  const sections = ["Keys", "Lighting", "Macros", "Screen", "Settings"];
+  const pages = [
+    { name: "Keys", ready: true },
+    { name: "Light bar", ready: true },
+    { name: "Macros", ready: false },
+    { name: "Screen", ready: false },
+    { name: "Settings", ready: true },
+  ];
+  const HOUR = 3_600_000;
   const mediaOptions: { mode: MediaMode; name: string; about: string }[] = [
     { mode: "off", name: "No media keys", about: "F7 to F12 are normal, with and without Fn." },
     {
@@ -44,11 +56,15 @@
   let keys = $state.raw<KeyShape[]>([]);
   let factory = $state.raw<number[][]>([]);
   let edits = $state.raw(draft.empty);
+  let page = $state("Keys");
   let layer = $state(0);
   let selected = $state<number | null>(null);
   let panel = $state<"key" | "media" | "test" | "restore">("key");
   let test = $state.raw<{ held: ReadonlySet<number>; seen: ReadonlySet<number> }>({ held: new Set(), seen: new Set() });
   let saving = $state(false);
+  let keepClock = $state(localStorage.getItem("keepClock") === "yes");
+  /** When the clock was last set or tried since the keyboard connected. */
+  let clockTried = 0;
   /** The user closed the window during a save. */
   let closing = false;
   /** Changes a save did not finish. */
@@ -60,8 +76,9 @@
   getFactory().then((f) => (factory = f));
   watchState((s) => {
     // A save changes these keys itself.
-    if (!saving && app.snapshot && s.snapshot) edits = draft.rebase(edits, app.snapshot.layers, s.snapshot.layers);
+    if (!saving && app.snapshot && s.snapshot) edits = draft.rebase(edits, sectionsOf(app.snapshot), sectionsOf(s.snapshot));
     app = s;
+    if (s.connection.state === "disconnected") clockTried = 0;
   });
   getUnfinished().then((u) => (unfinished = u));
 
@@ -82,12 +99,36 @@
     return () => clearTimeout(timer);
   });
 
+  $effect(() => localStorage.setItem("keepClock", keepClock ? "yes" : "no"));
+  $effect(() => {
+    if (!keepClock || clockBlocked) return;
+    const check = () => {
+      if (Date.now() - clockTried < HOUR) return;
+      clockTried = Date.now();
+      // Tried again in an hour. The button on the Settings page shows what is wrong.
+      setClock().catch(() => {});
+    };
+    check();
+    const timer = setInterval(check, 60_000);
+    return () => clearInterval(timer);
+  });
+
+  async function setClockNow() {
+    try {
+      await setClock();
+      clockTried = Date.now();
+      message = { text: "Clock set", failed: false };
+    } catch (reason) {
+      message = { text: String(reason), failed: true };
+    }
+  }
+
   function askToClose(reason?: string) {
     question = {
       title: "Close without saving?",
       lines: [
         ...(reason ? [reason] : []),
-        ...(changes.length ? [`${changes.length === 1 ? "1 unsaved change" : `${changes.length} unsaved changes`} will be lost.`] : []),
+        ...(changes.length ? [`${count(changes) === 1 ? "1 unsaved change" : `${count(changes)} unsaved changes`} will be lost.`] : []),
       ],
       action: "Close without saving",
       onaction: () => appWindow.destroy(),
@@ -98,7 +139,8 @@
 
   let snapshot = $derived(app.snapshot);
   let connection = $derived(app.connection);
-  let saved = $derived(snapshot?.layers);
+  /** Four key layers, lighting, settings. */
+  let saved = $derived(snapshot ? sectionsOf(snapshot) : undefined);
   let layers = $derived(saved && draft.view(edits, saved));
   let changes = $derived(saved ? draft.changes(edits, saved) : []);
   let selectedKey = $derived(keys.find((k) => k.position === selected));
@@ -134,9 +176,15 @@
     }
   });
 
+  let clockBlocked = $derived(
+    snapshot && !snapshot.writable ? "This firmware is view only" : saving || connection.state !== "ready" ? "The keyboard is not ready" : null,
+  );
+
   function change(list: KeyEdit[]) {
     if (!saved) return;
-    edits = draft.edit(edits, list, saved);
+    const read = saved;
+    // Lighting and settings are read a moment after the keys.
+    edits = draft.edit(edits, list.filter((e) => read[e.layer].length), read);
     message = null;
   }
 
@@ -160,6 +208,11 @@
     if (factory.length) change([{ layer, position, code: factory[layer][position] }]);
   }
 
+  function show(name: string) {
+    page = name;
+    if (panel === "test") toggle("test");
+  }
+
   function toggle(name: "media" | "test" | "restore") {
     panel = panel === name ? "key" : name;
     test = { held: new Set(), seen: new Set() };
@@ -174,7 +227,7 @@
 
   function restore(list: KeyEdit[]) {
     change(list);
-    if (!changes.length) message = { text: "The keyboard already has these keys.", failed: false };
+    if (!changes.length) message = { text: "The keyboard already has all of this.", failed: false };
   }
 
   async function restoreBackup(file: string) {
@@ -205,6 +258,11 @@
     };
   }
 
+  function withEdits(s: Snapshot, list: KeyEdit[]): Snapshot {
+    const now = draft.put(sectionsOf(s), list);
+    return { ...s, layers: now.slice(0, 4), lighting: s.lighting && now[LIGHTING], settings: s.settings && now[SETTINGS] };
+  }
+
   async function save() {
     if (saving || blocked || (!changes.length && !unfinished)) return;
     saving = true;
@@ -213,7 +271,7 @@
     try {
       await applyKeys(sent);
       // The keyboard's own report can arrive after this.
-      if (app.snapshot) app = { ...app, snapshot: { ...app.snapshot, layers: draft.put(app.snapshot.layers, sent) } };
+      if (app.snapshot) app = { ...app, snapshot: withEdits(app.snapshot, sent) };
       unfinished = null;
       message = { text: "Saved to the keyboard", failed: false };
     } catch (reason) {
@@ -252,15 +310,25 @@
 <div class="app">
   <nav aria-label="Sections">
     <h1>QK100</h1>
-    {#each sections as section, i}
-      <button aria-current={i === 0 ? "page" : undefined} disabled={i > 0} title={i > 0 ? "Not available yet" : undefined}>
-        {section}
+    {#each pages as { name, ready }}
+      <button aria-current={page === name ? "page" : undefined} disabled={!ready} title={ready ? undefined : "Not available yet"} onclick={() => show(name)}>
+        {name}
       </button>
     {/each}
   </nav>
 
   <main>
-    {#if layers && saved && keys.length}
+    {#if layers && saved && page !== "Keys"}
+      {const part = $derived(page === "Settings" ? SETTINGS : LIGHTING)}
+      <h2>{page}</h2>
+      {#if !saved[part].length}
+        <p class="empty">{connection.state === "failed" ? "Not read yet. Select Read again." : "Reading the keyboard..."}</p>
+      {:else if part === LIGHTING}
+        <LightBar now={layers[part]} saved={saved[part]} disabled={!snapshot?.writable} onedit={change} />
+      {:else}
+        <Settings now={layers[part]} disabled={!snapshot?.writable} {clockBlocked} bind:keepClock onedit={change} onclock={setClockNow} />
+      {/if}
+    {:else if layers && saved && keys.length}
       <header>
         <h2>Keys</h2>
         <fieldset disabled={panel === "test"}>
@@ -325,7 +393,7 @@
         <p class="detail">Select a key to change it.</p>
       {/if}
     {:else}
-      <h2>Keys</h2>
+      <h2>{page}</h2>
       <p class="empty">
         {connection.state === "disconnected"
           ? "Plug in the QK100 with its USB cable."
@@ -337,9 +405,9 @@
   <div class="notices">
     {#if unfinished && saved}
       <div class="message" role="status">
-        <span>The last save did not finish. Choose the keys you want, then select Apply.</span>
-        <button disabled={saving} onclick={() => change(unfinished!)}>Use my changes</button>
-        <button disabled={saving} onclick={discard}>Use the keys from before</button>
+        <span>The last save did not finish. Choose what you want, then select Apply.</span>
+        <button disabled={saving || !snapshot?.settings} onclick={() => change(unfinished!)}>Use my changes</button>
+        <button disabled={saving} onclick={discard}>Use what was there before</button>
         <button disabled={saving} onclick={forget}>Keep it as it is</button>
       </div>
     {/if}
@@ -361,7 +429,7 @@
     {/if}
     {#if snapshot}
       <ChangeBar
-        count={changes.length}
+        count={count(changes)}
         unfinished={unfinished !== null}
         {blocked}
         {saving}
@@ -533,13 +601,13 @@
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
-  .cards {
+  :global(.cards) {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     align-items: stretch;
     gap: 12px;
   }
-  .card {
+  :global(.card) {
     display: grid;
     grid-template-columns: auto 1fr;
     align-content: start;
@@ -550,20 +618,44 @@
     background: var(--panel);
     cursor: pointer;
   }
-  .card.chosen {
+  :global(.card.chosen) {
     border-color: var(--accent);
     box-shadow: inset 0 0 0 1px var(--accent);
   }
-  .card input {
+  :global(.card input) {
     accent-color: var(--accent);
   }
-  .card span,
-  .card em {
+  :global(.card span),
+  :global(.card em) {
     grid-column: 2;
   }
-  .card em {
+  :global(.card em) {
     font-style: normal;
     font-weight: 600;
+  }
+  :global(.rows) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+  }
+  :global(.row) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+  }
+  :global(.row .name) {
+    width: 110px;
+    color: var(--muted);
+  }
+  :global(.hint) {
+    max-width: 75ch;
+    margin: 0;
+    color: var(--muted);
   }
   .message {
     display: flex;

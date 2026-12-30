@@ -121,7 +121,19 @@ Tauri setup, the commands, and the `state` event.
 | `closeAction` | What the close button does: close, ask or wait |
 | `warnings`, `needsConfirm` | Ways the user could get stuck; functions that ask first |
 | `mediaMode`, `mediaKeys` | Which media option is set; edits that choose one and remove the others |
-| `fillFrom` | Edits from a whole set of layers |
+| `fillFrom` | Edits from a whole set of layers, lighting and settings |
+
+## src/lib/device.ts
+| Symbol | Purpose |
+|--------|---------|
+| `LIGHTING`, `SETTINGS`, `EFFECT` to `DATE_ORDER` | Layer numbers and byte positions |
+| `allowed` | Safe values, the same as `lights.rs` |
+| `effects`, `sleepTimes`, `timeFormats`, `dateOrders` | Names shown for the values |
+| `sectionsOf` | A snapshot as six lists for the draft |
+| `colourOf`, `colourEdits`, `count` | Colour bytes to and from `#rrggbb`; changes as the user counts them |
+
+## src/lib/LightBar.svelte, Settings.svelte
+The two pages. They show draft bytes and report edits; the clock row acts at once.
 
 ## src/lib/api.ts
 Types shared with Rust (checked by `state.fixture.ts`), one function per command, and `watchState` (current state, then every change).
@@ -139,7 +151,7 @@ The Restore panel: default keys and the list of backups.
 Function search and Record for the selected key; undo, redo, discard and apply; the one kind of pop-up.
 
 ## src/App.svelte
-Window layout, the draft, and the save flow: `pick` and `reset` edit the draft, `apply` asks about `warnings`, `save` sends, `restore` and `restoreBackup` fill the draft, `askToClose` guards the close button.
+Window layout, the draft, and the save flow: `pick` and `reset` edit the draft, `apply` asks about `warnings`, `save` sends, `restore` and `restoreBackup` fill the draft, `askToClose` guards the close button, `show` switches pages, `setClockNow` and the effect above it set the clock.
 
 ## e2e/
 `app.ts` is the stand-in for the Rust side and shared helpers. The `*.spec.ts` files are browser tests, including contrast and overflow checks.

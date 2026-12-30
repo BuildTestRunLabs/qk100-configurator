@@ -1,3 +1,4 @@
+import { LIGHTING, allowed } from "./device";
 import type { KeyEdit } from "./api";
 import { label } from "./keycodes";
 
@@ -105,11 +106,13 @@ export function mediaKeys(mode: MediaMode, layers: number[][], factory: number[]
   return edits;
 }
 
-/** Edits that set every used key to these codes. */
+/** Edits that set every used key to these codes, and the lighting and settings if they are included. */
 export const fillFrom = (layers: number[][]): KeyEdit[] =>
-  layers.flatMap((codes, layer) => used(codes).map((position) => ({ layer, position, code: codes[position] })));
+  layers.flatMap((codes, layer) => (layer < LIGHTING ? used(codes) : safe(codes, layer)).map((position) => ({ layer, position, code: codes[position] })));
 
 const used = (codes: number[]) => [...codes.keys()].filter((p) => p < POSITIONS && codes[p] !== 0);
+
+const safe = (bytes: number[], layer: number) => [...bytes.keys()].filter((p) => allowed(layer, p, bytes[p]));
 
 /** What the window's close button does now. */
 export const closeAction = (saving: boolean, unsaved: boolean): "close" | "ask" | "wait" =>

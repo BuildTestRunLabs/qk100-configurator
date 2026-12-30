@@ -1,6 +1,6 @@
 import type { KeyEdit } from "./api";
 
-/** Wanted code per key. The key is layer * 256 + position. */
+/** Wanted code per key. The key is layer * 256 + position. Lighting and settings are layers 4 and 5. */
 type Step = ReadonlyMap<number, number>;
 
 /** The user's edits with their history. Never changed in place. */

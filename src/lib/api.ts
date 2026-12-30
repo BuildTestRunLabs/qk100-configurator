@@ -55,6 +55,8 @@ export const listBackups = () => invoke<BackupInfo[]>("list_backups");
 export const loadBackup = (file: string) => invoke<number[][]>("load_backup", { file });
 /** The changes a save did not finish. Until the next save, the keys from before are shown as saved. */
 export const getUnfinished = () => invoke<KeyEdit[] | null>("get_unfinished");
+/** Sets the keyboard's clock to this PC's time. Rejects with the reason as text. */
+export const setClock = () => invoke<void>("set_clock");
 export const dismissUnfinished = () => invoke<void>("dismiss_unfinished");
 
 /** Calls `update` with the current state, then on every change. */
