@@ -104,3 +104,9 @@ Reported by the user: it opens, never closes, and cannot be closed until the who
 - The controls it creates are two labels, four radio buttons and one Apply button. No close or cancel button was found. [O]
 - The caller ignores how the window was closed. It saves the choices and queues a clock sync regardless. [O]
 - Apply does ask the window to close, so why it stays open is [U]. It was not reproduced.
+
+## Media keys and the F-row
+
+- The firmware's key handler (`27DA`) passes F1 to F12 through unchanged. It has no F-row to media conversion.
+- No layer of the factory keymap holds a media code (`B0` to `BA`).
+- The keyboard uses an Apple USB ID (`05AC:024F`). A likely explanation for media keys working elsewhere is that macOS converts the F-row itself. Not tested.

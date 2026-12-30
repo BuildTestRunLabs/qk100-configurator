@@ -9,24 +9,25 @@ const GAP: u64 = 10;
 /// Milliseconds before and after the commit that ends a read.
 const SETTLE: u64 = 36;
 
-/// Sends a command and waits for the keyboard to accept it, retrying once.
-fn command(t: &mut dyn Transport, p: &Payload) -> Result<(), LinkError> {
-    let mut last = LinkError::Rejected;
-    for _ in 0..2 {
-        t.pause(GAP);
-        t.send(p)?;
-        t.pause(GAP);
-        match t.receive() {
-            Ok(reply) if protocol::is_ack(&reply) => return Ok(()),
-            Ok(_) => last = LinkError::Rejected,
-            Err(LinkError::Timeout) => last = LinkError::Timeout,
-            Err(e) => return Err(e),
-        }
+/// The keyboard drops an unfinished transfer after 2000 ms of silence. Any sooner, a retry fails too.
+const RECOVERY: u64 = 2200;
+const ATTEMPTS: u32 = 3;
+
+/// Sends one command and returns the keyboard's reply if it was accepted.
+fn command(t: &mut dyn Transport, p: &Payload) -> Result<Payload, LinkError> {
+    t.pause(GAP);
+    t.send(p)?;
+    t.pause(GAP);
+    let reply = t.receive()?;
+    if protocol::is_ack(p, &reply) {
+        Ok(reply)
+    } else {
+        Err(LinkError::Rejected)
     }
-    Err(last)
 }
 
-pub fn read_section(t: &mut dyn Transport, s: Section) -> Result<Vec<u8>, LinkError> {
+/// One read, and whether its checksum fits.
+fn read_once(t: &mut dyn Transport, s: Section) -> Result<(Vec<u8>, bool), LinkError> {
     command(t, &protocol::read_request(s))?;
     let mut data = Vec::with_capacity(s.packets() as usize * 64);
     for _ in 0..s.packets() {
@@ -34,9 +35,33 @@ pub fn read_section(t: &mut dyn Transport, s: Section) -> Result<Vec<u8>, LinkEr
         data.extend(t.receive()?);
     }
     t.pause(SETTLE);
-    command(t, &protocol::commit())?;
+    let reply = command(t, &protocol::commit())?;
     t.pause(SETTLE);
-    Ok(data)
+    // The keyboard also sums the 64 bytes after the section: blank (00) or erased (FF).
+    let sum: u32 = data.iter().map(|b| u32::from(*b)).sum();
+    let extra = protocol::checksum(&reply).wrapping_sub(sum);
+    Ok((data, extra == 0 || extra == 64 * 0xFF))
+}
+
+pub fn read_section(t: &mut dyn Transport, s: Section) -> Result<Vec<u8>, LinkError> {
+    let mut previous = None;
+    let mut last = LinkError::Rejected;
+    for attempt in 0..ATTEMPTS {
+        if attempt > 0 {
+            t.pause(RECOVERY);
+        }
+        match read_once(t, s) {
+            // Two identical reads also count, in case other data follows the section.
+            Ok((data, fits)) if fits || previous.as_ref() == Some(&data) => return Ok(data),
+            Ok((data, _)) => {
+                previous = Some(data);
+                last = LinkError::Corrupt;
+            }
+            Err(LinkError::Disconnected) => return Err(LinkError::Disconnected),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
 }
 
 pub fn read_layer(t: &mut dyn Transport, index: u8) -> Result<Layer, LinkError> {
@@ -59,11 +84,11 @@ mod tests {
     }
 
     #[test]
-    fn one_rejection_is_retried_and_two_fail() {
+    fn rejection_is_retried_twice_then_fails() {
         let mut sim = SimTransport::new();
-        sim.fault = Some(Fault::Reject(1));
-        assert!(read_layer(&mut sim, 0).is_ok());
         sim.fault = Some(Fault::Reject(2));
+        assert!(read_layer(&mut sim, 0).is_ok());
+        sim.fault = Some(Fault::Reject(3));
         assert_eq!(read_layer(&mut sim, 0).unwrap_err(), LinkError::Rejected);
     }
 
@@ -75,6 +100,22 @@ mod tests {
             read_section(&mut sim, Section::Macros).unwrap_err(),
             LinkError::Disconnected
         );
+    }
+
+    #[test]
+    fn recovers_from_a_transfer_another_program_abandoned() {
+        let mut sim = SimTransport::new();
+        sim.send(&protocol::read_request(Section::Macros)).unwrap();
+        sim.receive().unwrap();
+        assert!(read_layer(&mut sim, 0).is_ok());
+    }
+
+    #[test]
+    fn a_repeated_packet_is_caught_and_read_again() {
+        let mut sim = SimTransport::new();
+        sim.layers[0] = std::array::from_fn(|i| i as u8);
+        sim.fault = Some(Fault::RepeatPacket);
+        assert_eq!(read_layer(&mut sim, 0).unwrap().0, sim.layers[0]);
     }
 
     #[test]

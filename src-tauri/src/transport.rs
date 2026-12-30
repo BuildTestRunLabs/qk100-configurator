@@ -18,16 +18,16 @@ const SCREEN: (u16, u16) = (0xFF68, 0x61);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkError {
     Disconnected,
-    /// The keyboard refused the command twice.
+    /// The keyboard did not accept a command, even after a rest.
     Rejected,
-    /// The keyboard did not answer.
-    Timeout,
+    /// Data kept arriving with a wrong checksum.
+    Corrupt,
 }
 
 pub trait Transport: Send {
     fn send(&mut self, p: &Payload) -> Result<(), LinkError>;
     fn receive(&mut self) -> Result<Payload, LinkError>;
-    fn pause(&self, ms: u64);
+    fn pause(&mut self, ms: u64);
 }
 
 /// One HID interface as listed by the system.
@@ -104,7 +104,7 @@ impl Transport for HidTransport {
         Ok(std::array::from_fn(|i| report[i + 1]))
     }
 
-    fn pause(&self, ms: u64) {
+    fn pause(&mut self, ms: u64) {
         std::thread::sleep(Duration::from_millis(ms));
     }
 }

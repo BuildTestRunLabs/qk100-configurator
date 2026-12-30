@@ -99,6 +99,7 @@ A UI test must cover each rule, including pressing Esc on every pop-up while the
 
 - Four layers, 0 to 3, as in QK Config. Layer 0 is Base and layer 1 is Fn. From the factory, layers 2 and 3 are copies of Base and no key reaches them.
 - On layers 1 to 3 a key can be set to "Same as layer below" (code `03`).
+- **Media keys preset:** one action that puts previous, play, next, mute, volume down and volume up on Fn+F7 to F12. The factory Fn layer has no media keys. macOS supplies them itself because the keyboard uses an Apple USB ID; Windows does not. An optional layer toggle can put them on the plain F-row.
 - **Key test:** a mode that lights each key on the map as it is pressed. It sends nothing to the keyboard.
 - **Physical layout:** options for ISO Enter, split Backspace and split left Shift, which change the key map drawn.
 - Click a key, then choose from a searchable list or press "Record" and type the key wanted. Changed keys are marked; right-click resets a key to its default.
@@ -154,6 +155,8 @@ Offsets below are into the 64-byte payload, after the report ID.
 A keymap read is shorter: send `04 10`, check the acknowledgement, fetch each 64-byte packet with a feature-report read 10 ms apart, wait 36 ms, then send `04 02`. There is no `04 18` first. (A) Other reads are assumed to work the same way (B).
 
 For control packets, QK Config waits 10 ms, reads a feature report, and treats payload byte 3 equal to 1 as success, retrying once. Data packets are 10 ms apart. (A) It mostly ignores failed acknowledgements; this app must not.
+
+Measured on hardware: a reply must repeat the command's first three bytes, and the commit reply carries a checksum of the transfer. After an unfinished transfer the keyboard needs 2 seconds of silence before it accepts anything, so the app retries whole transactions after 2.2 seconds rather than single commands after 10 ms.
 
 ### 5.3 Operations
 

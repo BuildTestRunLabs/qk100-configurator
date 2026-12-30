@@ -65,8 +65,15 @@ pub fn finish() -> Payload {
     command(0xF0)
 }
 
-pub fn is_ack(reply: &Payload) -> bool {
-    reply[3] == 1
+/// A reply repeats the command with byte 3 set to 1 if accepted, `FF` if refused.
+/// `00` means the keyboard has not processed it yet.
+pub fn is_ack(sent: &Payload, reply: &Payload) -> bool {
+    reply[..3] == sent[..3] && reply[3] == 1
+}
+
+/// The byte sum of the last transfer, carried by the reply to `commit`.
+pub fn checksum(reply: &Payload) -> u32 {
+    u32::from_le_bytes([reply[4], reply[5], reply[6], reply[7]])
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,12 +114,27 @@ mod tests {
 
     #[test]
     fn only_one_means_accepted() {
-        let mut p = [0u8; 64];
-        assert!(!is_ack(&p));
-        p[3] = 0xFF;
-        assert!(!is_ack(&p));
-        p[3] = 1;
-        assert!(is_ack(&p));
+        let sent = read_request(Section::Keymap(2));
+        let mut reply = sent;
+        assert!(!is_ack(&sent, &reply));
+        reply[3] = 0xFF;
+        assert!(!is_ack(&sent, &reply));
+        reply[3] = 1;
+        assert!(is_ack(&sent, &reply));
+    }
+
+    #[test]
+    fn stray_data_is_not_an_acknowledgement() {
+        let mut data = [0u8; 64];
+        data[3] = 1;
+        assert!(!is_ack(&read_request(Section::Lighting), &data));
+    }
+
+    #[test]
+    fn checksum_from_a_real_reply() {
+        let mut reply = [0u8; 64];
+        reply[..6].copy_from_slice(&[0x04, 0x02, 0x00, 0x01, 0x98, 0x03]);
+        assert_eq!(checksum(&reply), 0x0398);
     }
 
     #[test]

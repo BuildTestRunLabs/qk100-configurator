@@ -10,6 +10,8 @@ pub enum Fault {
     Reject(u32),
     /// Unplug after n more packets are sent.
     DisconnectAfter(u32),
+    /// Return the first data packet twice, once, dropping the last.
+    RepeatPacket,
 }
 
 pub struct SimTransport {
@@ -21,6 +23,11 @@ pub struct SimTransport {
     pub sent: Vec<Payload>,
     pub fault: Option<Fault>,
     replies: VecDeque<Payload>,
+    /// Sum of the last transfer, as the commit reply reports it.
+    sum: u32,
+    /// A command interrupted a transfer; cleared by 2 s of silence.
+    stuck: bool,
+    idle_ms: u64,
 }
 
 impl SimTransport {
@@ -37,6 +44,9 @@ impl SimTransport {
             sent: Vec::new(),
             fault: None,
             replies: VecDeque::new(),
+            sum: 0,
+            stuck: false,
+            idle_ms: 0,
         }
     }
 
@@ -75,6 +85,12 @@ impl Transport for SimTransport {
             _ => {}
         }
         self.sent.push(*p);
+        self.idle_ms = 0;
+        self.stuck |= self.replies.len() > 1;
+        if self.stuck {
+            self.replies = VecDeque::from([*p, [0; 64]]);
+            return Ok(());
+        }
         let refuse = match &mut self.fault {
             Some(Fault::Reject(n)) if *n > 0 => {
                 *n -= 1;
@@ -85,9 +101,20 @@ impl Transport for SimTransport {
         let data = if refuse { None } else { self.handle(p) };
         let mut reply = *p;
         reply[3] = if data.is_some() { 1 } else { 0xFF };
+        if p[1] == 0x02 {
+            reply[4..8].copy_from_slice(&self.sum.to_le_bytes());
+        }
         self.replies = VecDeque::from([reply]);
-        for packet in data.unwrap_or_default().chunks_exact(64) {
+        let data = data.unwrap_or_default();
+        // The firmware also counts one packet past the end; erased flash is FF.
+        self.sum = data.iter().map(|b| *b as u32).sum::<u32>() + 64 * 0xFF;
+        for packet in data.chunks_exact(64) {
             self.replies.push_back(packet.try_into().unwrap());
+        }
+        if self.replies.len() > 2 && matches!(self.fault, Some(Fault::RepeatPacket)) {
+            self.fault = None;
+            self.replies.pop_back();
+            self.replies.insert(1, self.replies[1]);
         }
         Ok(())
     }
@@ -96,8 +123,15 @@ impl Transport for SimTransport {
         if self.unplugged() {
             return Err(LinkError::Disconnected);
         }
-        self.replies.pop_front().ok_or(LinkError::Timeout)
+        self.idle_ms = 0;
+        Ok(self.replies.pop_front().unwrap_or([0; 64]))
     }
 
-    fn pause(&self, _ms: u64) {}
+    fn pause(&mut self, ms: u64) {
+        self.idle_ms += ms;
+        if self.idle_ms > 2000 {
+            self.stuck = false;
+            self.replies.clear();
+        }
+    }
 }

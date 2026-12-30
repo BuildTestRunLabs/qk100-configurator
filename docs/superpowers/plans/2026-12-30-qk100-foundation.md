@@ -17,7 +17,7 @@
 - Match all of: VID `05AC`, PID `024F`, product string exactly `QK100`, usages `FF13:0001` and `FF68:0061`. Any mismatch: do not open the device.
 - Payloads are 64 bytes, sent as 65 with report ID `00` first. Offsets in this plan are into the payload.
 - The only ops this plan may send: `02`, `05`, `10`, `11`, `12`, `14`, `16`, `18`, `F0`. Op `11` and `F0` reach real hardware only in Task 9.
-- Wait 10 ms between packets and before reading an acknowledgement. Payload byte 3 = `01` is success. Retry a rejected or missing acknowledgement once, then fail.
+- Wait 10 ms between packets and before reading a reply. A reply must repeat the command's first 3 bytes with byte 3 = `01`. On any other reply or a wrong checksum, wait 2200 ms and repeat the whole transaction, 3 attempts in all.
 - Do not talk to the keyboard while `DeviceDriver.exe` is running.
 - No network access, telemetry, firmware flashing, or QK Config images, fonts or binaries.
 - Window: minimum 1100 x 720, resizable, sharp at any display scale, follows the Windows light or dark setting.
@@ -65,7 +65,7 @@
   - `Section::packets(self) -> u8`: 1, 3, 1, 48, 1 in the order above
   - `fn read_request(s: Section) -> Payload`, `fn write_keymap_request(layer: u8) -> Payload`
   - `fn begin() -> Payload`, `fn commit() -> Payload`, `fn finish() -> Payload`
-  - `fn is_ack(reply: &Payload) -> bool`
+  - `fn is_ack(sent: &Payload, reply: &Payload) -> bool`
   - `struct DeviceInfo { vid: u16, pid: u16, revision: u16 }`, `fn parse_device_info(data: &[u8]) -> Option<DeviceInfo>`
 
 - [ ] **Step 1: Run `git init -b main`, scaffold with `npm create tauri-app@latest` (Svelte, TypeScript, npm) in a temporary folder, and move the result beside `docs/`**
@@ -178,8 +178,8 @@ fn every_drawn_key_has_one_position_and_a_factory_code() {
 **Interfaces:**
 - Consumes: Task 1 `protocol`, Task 2 `Layer`
 - Produces:
-  - `enum LinkError { Disconnected, Rejected, Timeout }`
-  - `trait Transport: Send { fn send(&mut self, p: &Payload) -> Result<(), LinkError>; fn receive(&mut self) -> Result<Payload, LinkError>; fn pause(&self, ms: u64); }`
+  - `enum LinkError { Disconnected, Rejected, Corrupt }`
+  - `trait Transport: Send { fn send(&mut self, p: &Payload) -> Result<(), LinkError>; fn receive(&mut self) -> Result<Payload, LinkError>; fn pause(&mut self, ms: u64); }`
   - `enum Fault { Reject(u32), DisconnectAfter(u32) }`: reject the next n commands; fail everything after n sends
   - `SimTransport::new() -> Self` (a factory-fresh QK100), fields `pub layers: [[u8; 192]; 4]`, `pub sent: Vec<Payload>`, `pub fault: Option<Fault>`; its `pause` does nothing
   - `fn read_section(t: &mut dyn Transport, s: Section) -> Result<Vec<u8>, LinkError>`
@@ -423,9 +423,9 @@ Say that this is the first write, that it changes one entry on layer 3, which no
 
 - [ ] **Step 4: Run `probe set 3 1 04 --yes`.** Expected: "verified", typing unchanged, and the lights and screen as before.
 - [ ] **Step 5: Run `probe restore <file>`, then `probe read`.** Expected: every layer equals the backup.
-- [ ] **Step 6: Ask the user again, then run `probe set 1 13 04 --yes` (Fn+F12 becomes A)**
+- [ ] **Step 6: Ask the user again, then run `probe set 1 13 B9 --yes` (Fn+F12 becomes Volume Up)**
 
-Expected: Fn+F12 types `a` in Notepad, F12 alone is unchanged. Unplug and replug: still true. Then restore and confirm Fn+F12 is back to normal.
+Expected: Fn+F12 raises the volume, F12 alone is unchanged. Unplug and replug: still true. Ask whether to keep it or restore.
 
 - [ ] **Step 7: Record all results in `hardware-checks.md`. If any step differed from its expected result, stop writing to the keyboard and return to analysis.**
 - [ ] **Step 8: Commit:** `test: confirm key layer writes on hardware`
