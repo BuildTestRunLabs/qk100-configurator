@@ -1,0 +1,11 @@
+node_modules
+dist
+target
+graphify-out
+hardware
+.superpowers
+.claude
+.cargo
+src-tauri/gen/schemas
+test-results
+playwright-report

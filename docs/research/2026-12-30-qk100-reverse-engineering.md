@@ -1,0 +1,106 @@
+# QK100 Reverse Engineering Findings
+
+Date: 2026-12-30. Mostly static analysis. QK Config was also opened once, with the user's agreement, to capture its pages. This project's own code has sent nothing to the keyboard. QK Config talks to the keyboard by itself when it opens.
+
+## Sources
+
+| File | SHA-256 | Notes |
+|---|---|---|
+| `DeviceDriver.exe` (QK Config 1.7.3.2) | `0752e67b...a5171f` | REA evidence `ev_f5171a39...0283` |
+| `QK100_V1.27_20240227.exe` (vendor updater) | `8a9b5ad1...85a58c` | REA evidence `ev_410f4780...55c9` |
+| Firmware image inside the updater | `3ea88ec8...76171f` | File offset `0x1C8DCC`, 0x114E0 bytes kept, maps to address 0 |
+
+The firmware image is not encrypted. It is Cortex-M Thumb code containing the string `QK100`, USB ID `05AC:024F` and revision `0127`, which matches the connected keyboard.
+
+Method: REA 6.7.0 for file inventory, `dumpbin` for the Windows program, and Ghidra 12.1.4 for the firmware (363 functions decompiled). Ghidra was run directly, not through REA.
+
+Tags: **[O]** observed in code, **[I]** inferred, **[U]** unknown.
+
+## Firmware command table
+
+Commands start with `04`. The accept list is at `0x3772` and the handlers at `0x384A`. [O]
+
+| Op | Meaning | Storage address | Max packets | QK Config uses it |
+|---|---|---|---|---|
+| `02` / `18` / `19` / `F0` | Session control | | | Yes |
+| `05` | Read device information: VID, PID, revision | `8F80` | 2 | Not seen |
+| `10` / `11` | Read / write keymap, layers 0 to 3 | `9400`, `B000`, `B400`, `B800` | 9 | Yes |
+| `12` / `13` | Read / write lighting effect | `9800` | 1 | Write only seen |
+| `14` / `15` | Read / write macros | `A000` | 48 / 49 | Write only seen |
+| `16` / `17` | Read / write settings | `9000` | 1 | Write only seen |
+| `22` / `23` | Read / write saved per-key colours | `9C00` | 9 | Write only seen |
+| `26` / `27` | Read / write an unidentified block | `AC00` | 9 | Not seen |
+| `28` | Set clock | | | Yes |
+| `72` | Upload LCD animation | External flash | | Yes |
+| `F5` | Read live key colours | | | Not used for the QK100 |
+| `20` | Live lighting | | | Not used for the QK100 |
+| `38`, `AB`, `E0` | [U] Do not send | | | Not seen |
+
+Consequences:
+
+- **Lighting, macros and settings can be read back.** The earlier design assumed they could not.
+- Accepted commands set reply byte 3 to `01`; rejected ones set it to `FF`. [O]
+- Ops `13`, `17`, `23` and `27` call the flash page erase routine at `0xFD0C` when the command arrives, before any data does. [O] Unplugging at that moment can lose that section. [I]
+- Each apply is a flash erase and write, and flash has limited erase cycles. This supports an Apply button over live writes. [I]
+
+## Resolved questions
+
+| Question | Answer | Tag |
+|---|---|---|
+| Key code that triggers a macro | `74` to `83` = M0 to M15 (name table at `46DE60`) | O |
+| Lighting byte 9 | Brightness. Its slider label is text 262, "Brightness" | O |
+| Lighting byte 10 | Speed. The second slider is text 263, "Speed" | I |
+| LCD pixel byte order | RGB565, low byte first (`mui.dll` `10059C80`) | O |
+| LCD slots | 0 to 3 | O |
+
+LCD slot start addresses at firmware `0x3AD8` are `498000` (slot 0), `711000` (slot 1), then 0 and `800000` with a second-bank flag set (slots 2 and 3). [O] The gap between slots 0 and 1 is 2,592,768 bytes, which holds exactly 40 frames plus the header. [I] QK Config's stock animation for the first slot has 40 frames, which fits this.
+
+## Weaknesses in QK Config to improve on
+
+| Finding | Evidence | What the new app does |
+|---|---|---|
+| Ignores most keyboard replies | A result check follows only 1 of 51 calls to the main send routine; the LCD chunk sender's result is not checked | Checks every reply, reads back, and reports failure |
+| Macro limit is larger than the firmware's | App allows 3,584 bytes; firmware rejects more than 49 packets (3,136 bytes) and the block is only 3,072 bytes before the next one | Caps at 48 packets (3,072 bytes) |
+| Upload can exceed a slot | Allows 128 frames for any slot; slot 0 appears to hold 40, so a longer upload would run into slot 1 [I] | Per-slot frame limit |
+| Clock sync overwrites settings | Hourly sync writes fixed sleep and response values with op `17` | Reads settings first and changes only the date and time format |
+| Long frame delays wrap | Delay is halved and cut to one byte, so values over 510 ms become short | Clamps the delay |
+| Does not read lighting, macros or settings back | Read ops exist in the firmware but no use was found in the QK Config code examined | Shows what is really on the keyboard |
+| Macro repeat setting does nothing | The firmware's macro key always starts single-play mode [O] | Does not offer it |
+| Updater runs a downloaded program | Downloads over HTTPS and opens the file; no signature-check import was found | No updater or network access |
+
+## Still unknown
+
+1. Meaning of ops `26`/`27`, `AB`, `E0`.
+2. Which of effects 1 to 5 is which name. Needs a look at the keyboard.
+3. Why the time-sync window stays open after Apply (see below).
+4. Settings bytes not written by QK Config.
+5. LCD image orientation, which needs a hardware test.
+
+## Firmware decompilation results
+
+- **Factory keymaps** for all four layers are in the firmware, 102 positions each. Layers 2 and 3 equal Base. Saved in `data/factory-keymap.json`. [O]
+- A stored layer is used only if its byte 191 is `A5`; otherwise the factory layer applies. Code `03` means "use the layer below". [O] (function `2A08`)
+- **Macros** play in pairs of records, action then delay (function `2322`). [O]
+- **Six lighting effects**, 1 to 6, with 0 treated as 6, which blanks the lights (functions `3460`, `5444`, `517C`). [O]
+- Brightness (byte 9) and speed (byte 10) are used as table indexes with no limit check seen. Brightness entries 0 to 5 rise from off to full. QK Config's database default of 15 reads past the table. [O]
+- **No per-key colour.** Only the command handler touches the stored colours, and QK Config's `device.xml` disables the feature for the QK100. [O]
+- A macro write of 49 packets would run past the macro area into the next one, so 48 is the safe limit. [I]
+- Factory reset sets sleep to 1 and response to 2. [O]
+
+## Observed UI
+
+Pages seen: Keymap, Layouts, Documents and Macro. Key Test, Light, TFT and Settings were not captured, because the app stopped responding to simulated clicks.
+
+- Four layers, 0 to 3, are selectable for the QK100.
+- Layouts has switches for ISO Enter, split Backspace and split left Shift. Documents saves and loads a layout file.
+- The window drew at 1256 x 720 inside an 1884 x 1080 frame at 150% scaling, so Windows appears to be stretching it, which looks soft. [I]
+- The key picker needs scrolling at the default size.
+
+### Time-sync window
+
+Reported by the user: it opens, never closes, and cannot be closed until the whole app closes.
+
+- It is modal, so it blocks the main window. [O]
+- The controls it creates are two labels, four radio buttons and one Apply button. No close or cancel button was found. [O]
+- The caller ignores how the window was closed. It saves the choices and queues a clock sync regardless. [O]
+- Apply does ask the window to close, so why it stays open is [U]. It was not reproduced.
