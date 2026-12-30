@@ -93,6 +93,8 @@ impl fmt::Display for ApplyError {
     }
 }
 
+impl std::error::Error for ApplyError {}
+
 /// Saves the edits and returns the bytes now in effect: four layers, lighting, settings.
 /// The edits go on top of what `in_effect` shows, so a layer damaged by an earlier save is
 /// repaired as well. `stop` is asked before each layer, never during one. `progress` gets

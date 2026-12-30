@@ -3,10 +3,11 @@
 use std::error::Error;
 use std::path::Path;
 
+use qk100_configurator_lib::apply::{KeyEdit, LIGHTING, SETTINGS, apply};
 use qk100_configurator_lib::backup;
-use qk100_configurator_lib::device::{read_layer, read_section, write_layer};
+use qk100_configurator_lib::device::{read_layer, read_section, set_clock, write_layer};
 use qk100_configurator_lib::protocol::{DeviceInfo, Section, parse_device_info};
-use qk100_configurator_lib::transport::{HidTransport, claim, vendor_app_running};
+use qk100_configurator_lib::transport::{HidTransport, claim, pc_clock, vendor_app_running};
 
 const EXPECTED: DeviceInfo = DeviceInfo { vid: 0x05AC, pid: 0x024F, revision: 0x0127 };
 
@@ -27,8 +28,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         ["set", layer, position, code] => set(layer, position, code, false),
         ["set", layer, position, code, "--yes"] => set(layer, position, code, true),
+        ["light", effect, colour, kind, brightness, speed, ref yes @ ..] => {
+            let rgb = u32::from_str_radix(colour, 16)?.to_be_bytes();
+            let values = [effect.parse()?, rgb[1], rgb[2], rgb[3], kind.parse()?, brightness.parse()?, speed.parse()?];
+            let edits = [0, 1, 2, 3, 8, 9, 10].into_iter().zip(values);
+            save(edits.map(|(position, code)| KeyEdit { layer: LIGHTING, position, code }).collect(), yes == ["--yes"])
+        }
+        ["setting", position, value, ref yes @ ..] => save(
+            vec![KeyEdit { layer: SETTINGS, position: position.parse()?, code: value.parse()? }],
+            yes == ["--yes"],
+        ),
+        ["clock", ref yes @ ..] => {
+            println!("clock packet: {:02X?}", &pc_clock()[..11]);
+            if yes != ["--yes"] {
+                return Err("nothing sent. Add --yes to send.".into());
+            }
+            set_clock(&mut open()?, &pc_clock).map_err(|e| format!("clock failed: {e:?}"))?;
+            println!("accepted");
+            Ok(())
+        }
         ["restore", file, "--yes"] => restore(Path::new(file)),
-        _ => Err("usage: probe read | backup | set <layer> <position> <hex code> --yes | restore <file> --yes".into()),
+        _ => Err("usage: probe read | backup | set <layer> <position> <hex code> --yes | light <effect> <rrggbb> <type> <brightness> <speed> --yes | setting <position> <value> --yes | clock --yes | restore <file> --yes".into()),
     }
 }
 
@@ -93,6 +113,17 @@ fn set(layer: &str, position: &str, code: &str, confirmed: bool) -> Result<(), B
         return Err("nothing written. Add --yes to write.".into());
     }
     write_layer(&mut t, layer, &new.0).map_err(|e| format!("write failed: {e:?}"))?;
+    println!("verified");
+    Ok(())
+}
+
+/// Changes lighting or settings the way the app does: backup, write, read back.
+fn save(edits: Vec<KeyEdit>, confirmed: bool) -> Result<(), Box<dyn Error>> {
+    println!("{edits:?}");
+    if !confirmed {
+        return Err("nothing written. Add --yes to write.".into());
+    }
+    apply(&mut open()?, Path::new("hardware"), &edits, &vendor_app_running, &mut |_, _| {})?;
     println!("verified");
     Ok(())
 }

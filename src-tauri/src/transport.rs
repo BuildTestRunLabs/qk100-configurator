@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use hidapi::{HidApi, HidDevice};
 
-use crate::protocol::Payload;
+use crate::protocol::{self, Payload};
 
 const VID: u16 = 0x05AC;
 const PID: u16 = 0x024F;
@@ -173,6 +173,19 @@ fn process_running(name: &str) -> Option<bool> {
         CloseHandle(snapshot);
         Some(found)
     }
+}
+
+/// The clock packet for this PC's local time.
+pub fn pc_clock() -> Payload {
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+
+    // SAFETY: SYSTEMTIME is plain numbers, and the call only fills it in.
+    let t = unsafe {
+        let mut t = std::mem::zeroed();
+        GetLocalTime(&mut t);
+        t
+    };
+    protocol::clock(t.wYear, t.wMonth as u8, t.wDay as u8, t.wHour as u8, t.wMinute as u8, t.wSecond as u8, t.wDayOfWeek as u8)
 }
 
 #[cfg(test)]

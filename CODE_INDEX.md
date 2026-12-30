@@ -40,11 +40,12 @@ Finding, opening and talking to a real keyboard.
 | `keyboard_present` | Whether one is plugged in; sends nothing |
 | `HidTransport` | The real USB link |
 | `vendor_app_running` | Whether QK Config is open |
+| `pc_clock` | Clock packet for the PC's local time |
 
 `claim` in `transport.rs` is a named Windows mutex held by the app or `probe`, so only one of them uses the keyboard. `show_running_copy` in `lib.rs` handles a second start.
 
 ## src-tauri/src/bin/probe.rs
-Hardware checks from the command line: `read`, `backup`, `set` (needs a matching backup and `--yes`), `restore` (saves a backup first, needs `--yes`). `open` stops on any other model or firmware.
+Hardware checks from the command line: `read`, `backup`, `set` (needs a matching backup and `--yes`), `light`, `setting` and `clock` (need `--yes`; the first two save through `apply`), `restore` (key layers only, saves a backup first, needs `--yes`). `open` stops on any other model or firmware.
 
 ## src-tauri/src/sim.rs
 Test-only. `SimTransport` is an in-memory QK100; `Fault` makes it reject commands or unplug.
