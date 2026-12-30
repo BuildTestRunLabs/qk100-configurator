@@ -1,7 +1,7 @@
 [package]
 name = "qk100-configurator"
 default-run = "qk100-configurator"
-version = "0.1.0"
+version = "0.1.1"
 description = "Configurator for the QK100 keyboard"
 license = "MIT"
 edition = "2024"
