@@ -140,6 +140,9 @@ impl<H: Host> Worker<H> {
             }
             Err(_) if self.host.vendor_app_running() => Connection::VendorAppRunning,
             Err(LinkError::Disconnected) => Connection::Disconnected,
+            Err(LinkError::Unopenable) => Connection::Failed {
+                message: "The keyboard is plugged in but cannot be opened. Close other keyboard software, then select Read again.".into(),
+            },
             Err(LinkError::Rejected) => Connection::Failed {
                 message: "The keyboard did not accept a read request. Unplug it, plug it back in, then try again.".into(),
             },
@@ -205,6 +208,7 @@ mod tests {
         /// Refuse every command, and unplug during the first long pause.
         refuse_then_unplug: bool,
         rested: u64,
+        cannot_open: bool,
     }
 
     /// The simulator, with events in the outside world while it is in use.
@@ -243,6 +247,9 @@ mod tests {
         fn open(&self) -> Result<Box<dyn Transport>, LinkError> {
             let mut w = self.0.lock().unwrap();
             w.opens += 1;
+            if w.cannot_open {
+                return Err(LinkError::Unopenable);
+            }
             let mut sim = SimTransport::new();
             sim.fault = w.fault_after.map(Fault::DisconnectAfter);
             sim.revision = w.revision.unwrap_or(sim.revision);
@@ -326,6 +333,16 @@ mod tests {
         w.tick();
         assert_eq!(w.tick(), Some(Connection::Disconnected));
         assert!(host.0.lock().unwrap().rested <= 400);
+    }
+
+    #[test]
+    fn a_keyboard_that_cannot_be_opened_says_so() {
+        let (host, mut w) = plugged_in();
+        host.0.lock().unwrap().cannot_open = true;
+        w.tick();
+        let told = w.tick();
+        assert!(matches!(&told, Some(Connection::Failed { message }) if message.contains("cannot be opened")), "{told:?}");
+        assert!((0..5).all(|_| w.tick().is_none()));
     }
 
     #[test]

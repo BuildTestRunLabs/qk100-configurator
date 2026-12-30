@@ -36,8 +36,30 @@ pub enum WriteError {
     Mismatch,
 }
 
-/// Replaces one stored layer and reads it back.
+/// Replaces one stored layer and reads it back. A damaged layer is written once more.
 pub fn write_layer(t: &mut dyn Transport, index: u8, raw: &[u8; 192]) -> Result<(), WriteError> {
+    let first = write_once(t, index, raw);
+    let result = match first {
+        Err(WriteError::Mismatch | WriteError::Incomplete(LinkError::Rejected | LinkError::Corrupt)) => {
+            t.pause(RECOVERY);
+            // The layer is already damaged, so a second failure is never "unchanged".
+            write_once(t, index, raw).map_err(|e| match e {
+                WriteError::NotStarted(e) => WriteError::Incomplete(e),
+                e => e,
+            })
+        }
+        other => other,
+    };
+    // The keyboard may still wait for key data. Any command sent now would be stored as keys.
+    if let Err(WriteError::NotStarted(e) | WriteError::Incomplete(e)) = &result
+        && *e != LinkError::Disconnected
+    {
+        t.pause(RECOVERY);
+    }
+    result
+}
+
+fn write_once(t: &mut dyn Transport, index: u8, raw: &[u8; 192]) -> Result<(), WriteError> {
     start_write(t, index).map_err(WriteError::NotStarted)?;
     // The first data packet erases the layer.
     send_layer(t, raw).map_err(WriteError::Incomplete)?;
@@ -101,8 +123,8 @@ pub fn read_section(t: &mut dyn Transport, s: Section) -> Result<Vec<u8>, LinkEr
             t.pause(RECOVERY);
         }
         match read_once(t, s) {
-            // Two identical reads also count, in case other data follows the section.
-            Ok((data, fits)) if fits || previous.as_ref() == Some(&data) => return Ok(data),
+            // Macros fill their area, so other data may follow: two identical reads also count.
+            Ok((data, fits)) if fits || (s == Section::Macros && previous.as_ref() == Some(&data)) => return Ok(data),
             Ok((data, _)) => {
                 previous = Some(data);
                 last = LinkError::Corrupt;
@@ -227,11 +249,55 @@ mod tests {
         assert!(!read_layer(&mut sim, 1).unwrap().is_programmed());
     }
 
+    fn write_requests(sim: &SimTransport) -> usize {
+        sim.sent.iter().filter(|p| p[..2] == [0x04, 0x11]).count()
+    }
+
     #[test]
-    fn a_wrong_read_back_is_reported() {
+    fn a_failed_start_rests_before_returning() {
         let mut sim = SimTransport::new();
-        sim.corrupt_writes = true;
+        sim.fault = Some(Fault::LoseWriteReply);
+        assert_eq!(
+            write_layer(&mut sim, 1, &changed()),
+            Err(WriteError::NotStarted(LinkError::Rejected))
+        );
+        // Without the rest, this request would be stored as key data.
+        assert_eq!(read_layer(&mut sim, 1).unwrap().0, [0; 192]);
+    }
+
+    #[test]
+    fn a_damaged_layer_is_written_once_more() {
+        let mut sim = SimTransport::new();
+        sim.corrupt_writes = 1;
+        assert_eq!(write_layer(&mut sim, 1, &changed()), Ok(()));
+        assert_eq!((sim.layers[1], write_requests(&sim)), (changed(), 2));
+    }
+
+    #[test]
+    fn a_layer_damaged_twice_is_reported() {
+        let mut sim = SimTransport::new();
+        sim.corrupt_writes = 9;
         assert_eq!(write_layer(&mut sim, 1, &changed()), Err(WriteError::Mismatch));
+        assert_eq!(write_requests(&sim), 2);
+    }
+
+    #[test]
+    fn unplugging_is_not_repeated() {
+        let mut sim = SimTransport::new();
+        sim.fault = Some(Fault::DisconnectAfter(3));
+        assert_eq!(
+            write_layer(&mut sim, 1, &changed()),
+            Err(WriteError::Incomplete(LinkError::Disconnected))
+        );
+        assert_eq!(write_requests(&sim), 1);
+    }
+
+    #[test]
+    fn matching_reads_with_a_bad_sum_pass_only_for_macros() {
+        let mut sim = SimTransport::new();
+        sim.sum_offset = 1;
+        assert!(read_section(&mut sim, Section::Macros).is_ok());
+        assert_eq!(read_layer(&mut sim, 0).unwrap_err(), LinkError::Corrupt);
     }
 
     #[test]

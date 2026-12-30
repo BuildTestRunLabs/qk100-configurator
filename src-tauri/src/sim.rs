@@ -12,6 +12,8 @@ pub enum Fault {
     DisconnectAfter(u32),
     /// Return the first data packet twice, once, dropping the last.
     RepeatPacket,
+    /// Accept write requests but lose the reply.
+    LoseWriteReply,
 }
 
 pub struct SimTransport {
@@ -22,8 +24,10 @@ pub struct SimTransport {
     pub revision: u16,
     pub sent: Vec<Payload>,
     pub fault: Option<Fault>,
-    /// Store one wrong byte per write.
-    pub corrupt_writes: bool,
+    /// Store one wrong byte in this many writes.
+    pub corrupt_writes: u32,
+    /// Added to every checksum, as if other data followed each section.
+    pub sum_offset: u32,
     /// Layer being written and packets received so far.
     writing: Option<(usize, usize)>,
     replies: VecDeque<Payload>,
@@ -47,7 +51,8 @@ impl SimTransport {
             revision: 0x0127,
             sent: Vec::new(),
             fault: None,
-            corrupt_writes: false,
+            corrupt_writes: 0,
+            sum_offset: 0,
             writing: None,
             replies: VecDeque::new(),
             sum: 0,
@@ -107,7 +112,8 @@ impl Transport for SimTransport {
                 self.layers[layer] = [0xFF; 192];
             }
             self.layers[layer][n * 64..][..64].copy_from_slice(p);
-            if self.corrupt_writes && n == 0 {
+            if self.corrupt_writes > 0 && n == 0 {
+                self.corrupt_writes -= 1;
                 self.layers[layer][5] ^= 1;
             }
             self.writing = (n < 2).then_some((layer, n + 1));
@@ -129,7 +135,10 @@ impl Transport for SimTransport {
         let mut reply = *p;
         reply[3] = if data.is_some() { 1 } else { 0xFF };
         if p[1] == 0x02 {
-            reply[4..8].copy_from_slice(&self.sum.to_le_bytes());
+            reply[4..8].copy_from_slice(&(self.sum + self.sum_offset).to_le_bytes());
+        }
+        if p[1] == 0x11 && matches!(self.fault, Some(Fault::LoseWriteReply)) {
+            reply = [0; 64];
         }
         self.replies = VecDeque::from([reply]);
         let data = data.unwrap_or_default();

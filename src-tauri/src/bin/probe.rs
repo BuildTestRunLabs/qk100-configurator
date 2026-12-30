@@ -27,8 +27,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         ["set", layer, position, code] => set(layer, position, code, false),
         ["set", layer, position, code, "--yes"] => set(layer, position, code, true),
-        ["restore", file] => restore(Path::new(file)),
-        _ => Err("usage: probe read | backup | set <layer> <position> <hex code> --yes | restore <file>".into()),
+        ["restore", file, "--yes"] => restore(Path::new(file)),
+        _ => Err("usage: probe read | backup | set <layer> <position> <hex code> --yes | restore <file> --yes".into()),
     }
 }
 
@@ -97,12 +97,14 @@ fn set(layer: &str, position: &str, code: &str, confirmed: bool) -> Result<(), B
     Ok(())
 }
 
+/// Writes back the key layers that differ. The current ones are saved first.
 fn restore(file: &Path) -> Result<(), Box<dyn Error>> {
     let saved = backup::load(file)?;
     if saved.revision != EXPECTED.revision {
         return Err("the backup is from other firmware".into());
     }
     let mut t = open()?;
+    println!("saved {}", backup::save(Path::new(BACKUPS), &capture(&mut t)?)?.display());
     for (i, layer) in saved.layers.iter().enumerate() {
         let current = read_layer(&mut t, i as u8).map_err(|e| format!("read failed: {e:?}"))?;
         if current.0[..] == layer[..] {

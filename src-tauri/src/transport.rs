@@ -18,6 +18,8 @@ const SCREEN: (u16, u16) = (0xFF68, 0x61);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkError {
     Disconnected,
+    /// Plugged in, but Windows would not open it.
+    Unopenable,
     /// The keyboard did not accept a command, even after a rest.
     Rejected,
     /// Data kept arriving with a wrong checksum.
@@ -82,7 +84,7 @@ impl HidTransport {
         let found = pick_command_interface(&all).ok_or(LinkError::Disconnected)?;
         let device = api
             .open_path(&found.path)
-            .map_err(|_| LinkError::Disconnected)?;
+            .map_err(|_| LinkError::Unopenable)?;
         Ok(HidTransport { device })
     }
 }
@@ -143,12 +145,13 @@ pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
-/// Whether QK Config is running. Two programs sending commands could corrupt a transfer.
+/// Whether QK Config is running. Two programs sending commands could corrupt a transfer,
+/// so if Windows cannot say, assume it is.
 pub fn vendor_app_running() -> bool {
-    process_running("DeviceDriver.exe")
+    process_running("DeviceDriver.exe").unwrap_or(true)
 }
 
-fn process_running(name: &str) -> bool {
+fn process_running(name: &str) -> Option<bool> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
 
@@ -156,7 +159,7 @@ fn process_running(name: &str) -> bool {
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snapshot == INVALID_HANDLE_VALUE {
-            return false;
+            return None;
         }
         let mut entry: PROCESSENTRY32W = std::mem::zeroed();
         entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
@@ -168,7 +171,7 @@ fn process_running(name: &str) -> bool {
             more = Process32NextW(snapshot, &mut entry) != 0;
         }
         CloseHandle(snapshot);
-        found
+        Some(found)
     }
 }
 
@@ -205,7 +208,7 @@ mod tests {
     #[test]
     fn finds_a_running_program_by_name() {
         let me = std::env::current_exe().unwrap();
-        assert!(process_running(&me.file_name().unwrap().to_string_lossy().to_uppercase()));
-        assert!(!process_running("no-such-program.exe"));
+        assert_eq!(process_running(&me.file_name().unwrap().to_string_lossy().to_uppercase()), Some(true));
+        assert_eq!(process_running("no-such-program.exe"), Some(false));
     }
 }
