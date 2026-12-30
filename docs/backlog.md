@@ -31,7 +31,6 @@ Reference: `sockwatch-ui` in the SockWatch project (`main.rs`, `tray.rs`, `autos
 
 ## Clock
 
-- Confirm on a real keyboard: time, date and weekday are right, and the screen page and animation are left alone.
 - The keyboard's clock drifts. Measure how much, then decide whether "Keep it in step" is on by default and whether hourly is often enough.
 - Try a failed sync again after a few minutes, not an hour.
 

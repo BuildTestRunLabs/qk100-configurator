@@ -112,5 +112,5 @@ Done by the user in the release build, who reported "all good and working". The 
 | Start time with the late read of lighting and settings | Keys after 1.0 s (first start 1.7 s), lighting and settings 0.35 s later |
 | Smoothness | Transitions are not very smooth, seen at brightness 1 and speed 3. Fixed in the firmware |
 | Settings (sleep, time format, date order) | Not proven: no settings save appears in the backups |
-| Clock | Not proven: the app keeps no record of it and the user did not mention it |
+| Clock | First try reported a refusal although the time was set. After the fix (wait while byte 3 is `00`) accepted 3 of 3; the user confirmed time, date and weekday, and that the screen stayed on its page |
 | Not reported one by one | Speed 1 and 5, brightness 5, effect after a replug, Fn+V on Scan, Num Lock side of the bar |

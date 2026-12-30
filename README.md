@@ -53,7 +53,7 @@ Change what your keys do, set the light bar, and set the keyboard's clock and sl
 ### Settings and clock
 - Choose the sleep time, 12 or 24 hour time, and the date order.
 - Set the clock from your PC once, or keep it in step while the app is open.
-- This page is new and has not been confirmed on a real keyboard yet. Keys and the light bar have.
+- Setting the clock has been checked on a real keyboard. Sleep time, time format and date order have not yet.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.png">
