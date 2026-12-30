@@ -78,7 +78,7 @@ LCD slot start addresses at firmware `0x3AD8` are `498000` (slot 0), `711000` (s
 
 ## Firmware decompilation results
 
-- **Factory keymaps** for all four layers are in the firmware, 102 positions each. Layers 2 and 3 equal Base. Saved in `data/factory-keymap.json`. [O]
+- **Factory keymaps** for all four layers are in the firmware, 102 positions each. Layers 2 and 3 equal Base. Saved in `src-tauri/data/factory-keymap.json`. [O]
 - A stored layer is used only if its byte 191 is `A5`; otherwise the factory layer applies. Code `03` means "use the layer below". [O] (function `2A08`)
 - **Macros** play in pairs of records, action then delay (function `2322`). [O]
 - **Six lighting effects**, 1 to 6, with 0 treated as 6, which blanks the lights (functions `3460`, `5444`, `517C`). [O]

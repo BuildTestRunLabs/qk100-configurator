@@ -13,5 +13,15 @@ Packet building and parsing. No I/O.
 | `is_ack` | Whether a reply accepts the command |
 | `parse_device_info` | USB IDs and revision from op `05` |
 
+## src-tauri/src/keymap.rs
+Key layers, factory keymap and physical layout. Data files are in `src-tauri/data/`.
+
+| Symbol | Purpose |
+|--------|---------|
+| `Layer::from_bytes`, `is_programmed` | Parse a stored layer; whether the keyboard uses it |
+| `Layer::effective` | The stored layer, or the factory one if not programmed |
+| `Layer::with_key` | Copy with one key changed, ready to write |
+| `factory`, `layout` | Bundled factory codes and key shapes |
+
 ## src-tauri/src/lib.rs
 Small; read the whole file.

@@ -123,7 +123,7 @@ fn device_info_from_the_firmware_image() {
 
 **Files:**
 - Create: `src-tauri/src/keymap.rs`
-- Uses: `docs/research/data/factory-keymap.json` (`layers`: 4 arrays of 192), `docs/research/data/layout.json` (`keys`: position, name, x, y, w, h; `extraPositions`)
+- Uses: `src-tauri/data/factory-keymap.json` (`layers`: 4 arrays of 192), `src-tauri/data/layout.json` (`keys`: position, name, x, y, w, h; `extraPositions`)
 
 **Interfaces:**
 - Produces:

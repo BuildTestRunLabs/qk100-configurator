@@ -215,9 +215,9 @@ As read, its hourly clock sync overwrites the chosen sleep and response values. 
 ### 5.7 Key positions and codes
 
 - Standard keys use USB HID usage codes. Modifiers and special functions use vendor codes, for example `A0` left Ctrl, `A1` left Shift, `A2` left Alt, `A3` left Win, `E6` Fn (hold), `B9` volume up, `9D` lighting toggle, `AB` / `AC` LCD previous and next.
-- Key rectangles and positions are in `docs/research/data/layout.json`: 99 drawn keys with unique positions and no overlaps, plus three positions used by ISO and split layouts (110, 111, 129).
+- Key rectangles and positions are in `src-tauri/data/layout.json`: 99 drawn keys with unique positions and no overlaps, plus three positions used by ISO and split layouts (110, 111, 129).
 - Layer keys: `E5` to `E8` hold layers 0 to 3, `EA` to `ED` toggle them. Assigning one warns if the target layer is empty.
-- Factory codes for all four layers are in `docs/research/data/factory-keymap.json`, taken from the firmware.
+- Factory codes for all four layers are in `src-tauri/data/factory-keymap.json`, taken from the firmware.
 - **A stored layer counts only if byte 191 is `A5`.** Without it the keyboard ignores the stored bytes and uses the factory layer, so the app must show the factory layer in that case. (A)
 
 ## 6. Architecture
