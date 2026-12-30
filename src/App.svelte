@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { fade } from "svelte/transition";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import {
@@ -10,6 +11,7 @@
     getOptions,
     getUnfinished,
     loadBackup,
+    pageAlive,
     quit,
     refresh,
     setClock,
@@ -74,6 +76,7 @@
   let options = $state.raw<Options | null>(null);
   /** The user closed the window during a save. */
   let closing = false;
+  let settingClock = false;
   /** Changes a save did not finish. */
   let unfinished = $state.raw<KeyEdit[] | null>(null);
   let message = $state.raw<{ text: string; failed: boolean } | null>(null);
@@ -87,39 +90,47 @@
     app = s;
   });
   getUnfinished().then((u) => (unfinished = u));
-  getOptions().then((o) => (options = o));
-  takeNotice().then((text) => text && (message = { text, failed: true }));
+  const firstOptions = getOptions().then((o) => (options = o));
+  const showNotice = async () => {
+    const text = await takeNotice();
+    if (text) message = { text, failed: true };
+  };
+  showNotice();
 
   const appWindow = getCurrentWindow();
-  appWindow.onCloseRequested((event) => {
+  appWindow.onCloseRequested(async (event) => {
     event.preventDefault();
-    if (options?.tray && options.closeToTray) toTray();
+    const { tray, closeToTray } = options ?? (await firstOptions);
+    if (tray && closeToTray) toTray();
     else exit();
   });
   watchTray((choice) => {
-    if (choice === "exit") exit();
-    else if (choice === "clock") setClockNow();
+    if (choice === "exit") {
+      pageAlive();
+      exit();
+    } else if (choice === "clock") setClockNow();
+    else if (choice === "notice") showNotice();
     else toTray();
-  });
+  }).then(pageAlive);
 
-  /** Unsaved changes live in this page, so it is only let go of without any. */
+  /** Unsaved changes and results still to come live in this page, so it is only let go of without any. */
   function toTray() {
-    if (saving || changes.length) appWindow.hide();
+    if (saving || settingClock || changes.length) appWindow.hide();
     else closeWindow();
   }
 
   function exit() {
     const action = closeAction(saving, changes.length > 0);
     if (action === "close") return quit();
-    surface();
     if (action === "ask") return askToClose();
+    showWindow();
     closing = true;
     message = { text: "Closing once the save is finished", failed: false };
   }
 
-  /** Brings the window back if it is in the tray, to show something there. */
+  /** Brings the window back if it cannot be seen, to show something there. */
   async function surface() {
-    if (!(await appWindow.isVisible())) showWindow();
+    if (!(await appWindow.isVisible()) || (await appWindow.isMinimized())) showWindow();
   }
 
   // Good news needs no click. Failures, and the wait before closing, stay.
@@ -142,17 +153,38 @@
     }
   }
 
+  // A shutdown ends the app without asking, so unsaved changes are also kept on disk.
+  let kept: KeyEdit[] = JSON.parse(localStorage.getItem("draft") ?? "[]");
+  $effect(() => {
+    if (!saved?.every((section) => section.length)) return;
+    const now = changes;
+    if (!kept.length) return localStorage.setItem("draft", JSON.stringify(now));
+    edits = draft.edit(untrack(() => edits), kept, saved);
+    kept = [];
+    message = { text: "Your unsaved changes from last time are back", failed: false };
+  });
+
   async function setClockNow() {
+    settingClock = true;
     try {
       await setClock();
       message = { text: "Clock set", failed: false };
     } catch (reason) {
       message = { text: String(reason), failed: true };
       surface();
+    } finally {
+      settingClock = false;
     }
+    leave();
+  }
+
+  /** Lets go of a window that was only hidden until its work was done. */
+  async function leave() {
+    if (!message?.failed && !(await appWindow.isVisible())) toTray();
   }
 
   function askToClose(reason?: string) {
+    showWindow();
     question = {
       title: "Close without saving?",
       lines: [
@@ -160,7 +192,10 @@
         ...(changes.length ? [`${count(changes) === 1 ? "1 unsaved change" : `${count(changes)} unsaved changes`} will be lost.`] : []),
       ],
       action: "Close without saving",
-      onaction: quit,
+      onaction: () => {
+        localStorage.removeItem("draft");
+        quit();
+      },
     };
   }
 
@@ -310,10 +345,7 @@
     } finally {
       saving = false;
     }
-    if (!closing) {
-      if (!message?.failed && !(await appWindow.isVisible())) toTray();
-      return;
-    }
+    if (!closing) return leave();
     closing = false;
     if (changes.length || message?.failed) askToClose(message?.failed ? message.text : undefined);
     else quit();

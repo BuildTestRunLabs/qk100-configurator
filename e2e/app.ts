@@ -54,8 +54,10 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
         set_preferences: ({ preferences }) => void (w.preferences = preferences),
         set_start_with_windows: ({ on }) => void (w.startWithWindows = on),
         "plugin:window|is_visible": () => !w.hidden,
+        "plugin:window|is_minimized": () => w.minimized === true,
         "plugin:window|hide": () => void (w.hidden = true),
-        show_window: () => void (w.hidden = false),
+        show_window: () => void (w.hidden = w.minimized = false),
+        page_alive: () => {},
         close_window: () => void (w.hidden = w.gone = true),
         take_notice: () => null,
         get_unfinished: () => w.unfinished,
@@ -96,6 +98,7 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
         },
         async invoke(command: string, args: any) {
           w.calls.push(command);
+          if (command === "get_options" && w.slowOptions) await new Promise((done) => setTimeout(done, 1500));
           if (command in replies) {
             const reply = replies[command] as any;
             if (reply?.error) throw reply.error;
@@ -120,7 +123,7 @@ export const setSave = (page: Page, mode: SaveMode) => page.evaluate((m) => ((wi
 export const closeWindow = (page: Page) =>
   page.evaluate(() => (window as any)[`_${(window as any).closeHandler}`]({ event: "tauri://close-requested", id: 2, payload: null }));
 /** Chooses something in the tray icon's menu. */
-export const tray = (page: Page, choice: "clock" | "exit" | "minimise") =>
+export const tray = (page: Page, choice: "clock" | "exit" | "minimise" | "notice") =>
   page.evaluate((payload) => (window as any)[`_${(window as any).trayHandler}`]({ event: "tray", id: 3, payload }), choice);
 export const hidden = (page: Page): Promise<boolean> => page.evaluate(() => (window as any).hidden === true);
 /** Whether the window was let go of, not only hidden. */

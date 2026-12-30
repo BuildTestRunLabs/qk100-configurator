@@ -54,6 +54,8 @@ struct Shared {
     state: Mutex<AppState>,
     requests: Sender<Request>,
     preferences: Mutex<Preferences>,
+    /// The page listens to the tray. Cleared by Exit until the page answers.
+    page_alive: AtomicBool,
     /// What went wrong while there was no window.
     notice: Mutex<Option<String>>,
     /// Whether there is a tray icon to come back from.
@@ -139,6 +141,7 @@ fn show_window(app: AppHandle) {
 /// Lets go of the window, which frees most of the memory. The app stays in the tray.
 #[tauri::command]
 fn close_window(app: AppHandle) {
+    app.state::<Shared>().page_alive.store(false, Relaxed);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.destroy();
     }
@@ -147,6 +150,11 @@ fn close_window(app: AppHandle) {
 #[tauri::command]
 fn quit(app: AppHandle) {
     app.exit(0);
+}
+
+#[tauri::command]
+fn page_alive(shared: State<Shared>) {
+    shared.page_alive.store(true, Relaxed);
 }
 
 #[tauri::command]
@@ -190,13 +198,17 @@ fn set_start_with_windows(on: bool) -> Result<(), String> {
 
 /// Shows the copy that is already running, or explains why this one closes.
 fn show_running_copy() {
+    if !tray::show_running() {
+        explain("Another program is using the keyboard. Close it, then try again.");
+    }
+}
+
+/// A message for when there is no window to show it in.
+fn explain(text: &str) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MessageBoxW};
 
-    if tray::show_running() {
-        return;
-    }
     let title = transport::wide("QK100 Configurator");
-    let text = transport::wide("Another program is using the keyboard. Close it, then try again.");
+    let text = transport::wide(text);
     // SAFETY: both strings are NUL-terminated and outlive the call; a null window is allowed.
     unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONINFORMATION) };
 }
@@ -209,6 +221,7 @@ pub fn run() {
         }
         return;
     };
+    let signal = tray::show_signal();
     // Not from a development build, which would take the entry over.
     if !cfg!(debug_assertions) {
         autostart::update_path();
@@ -228,6 +241,7 @@ pub fn run() {
             show_window,
             close_window,
             quit,
+            page_alive,
             take_notice,
             get_options,
             set_preferences,
@@ -252,6 +266,7 @@ pub fn run() {
                 state: Mutex::new(AppState { connection: Connection::Disconnected, snapshot: None }),
                 requests: sender,
                 preferences: Mutex::new(preferences),
+                page_alive: AtomicBool::new(false),
                 notice: Mutex::new(None),
                 tray: AtomicBool::new(false),
                 dir: dir.clone(),
@@ -270,7 +285,7 @@ pub fn run() {
             let app = app.handle();
             let tray = tray::add(app).is_ok();
             app.state::<Shared>().tray.store(tray, Relaxed);
-            tray::listen(app.clone());
+            tray::listen(app.clone(), signal);
             if !(minimized && tray) {
                 tray::show(app);
             }

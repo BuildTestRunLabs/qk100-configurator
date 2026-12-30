@@ -91,7 +91,7 @@ The app is a single file, `src-tauri\target\release\qk100-configurator.exe`. Put
 | Folder | Holds |
 |---|---|
 | `%APPDATA%\local.qk100.configurator` | Backups of your keyboard, and your choices about the app |
-| `%LOCALAPPDATA%\local.qk100.configurator` | Window data |
+| `%LOCALAPPDATA%\local.qk100.configurator` | Window data and unsaved changes |
 
 ## If something goes wrong
 

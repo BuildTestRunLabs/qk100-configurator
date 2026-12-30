@@ -151,3 +151,77 @@ test("the choices about the app work without a keyboard", async ({ page }) => {
   await expect(box(page, "Start with Windows")).toBeEnabled();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
+
+const minimized = (page: Page): Promise<boolean> => page.evaluate(() => (window as any).minimized);
+
+test("Exit brings a minimised window back to ask", async ({ page }) => {
+  await start(page);
+  await assign(page, "F1, F1", "mute", "Mute");
+  await page.evaluate(() => ((window as any).minimized = true));
+  await tray(page, "exit");
+  await expect(page.getByRole("dialog")).toContainText("1 unsaved change");
+  await expect.poll(() => minimized(page)).toBe(false);
+});
+
+test("the page tells the app that it hears the tray, and that it heard Exit", async ({ page }) => {
+  await start(page);
+  const alive = async () => (await calls(page)).filter((c) => c === "page_alive").length;
+  await expect.poll(alive).toBe(1);
+  await assign(page, "F1, F1", "mute", "Mute");
+  await tray(page, "exit");
+  await expect.poll(alive).toBe(2);
+});
+
+test("unsaved changes survive a shutdown, until they are saved or given up", async ({ page }) => {
+  await start(page);
+  await assign(page, "F1, F1", "mute", "Mute");
+  await closeWindow(page);
+  await expect.poll(() => hidden(page)).toBe(true);
+  await page.reload();
+  await expect(key(page, "F1, Mute, changed")).toBeVisible();
+  await tray(page, "exit");
+  await page.getByRole("dialog").getByRole("button", { name: "Close without saving" }).click();
+  await expect.poll(() => closed(page)).toBe(1);
+  await page.reload();
+  await expect(key(page, "F1, F1")).toBeVisible();
+});
+
+test("closing while the clock is being set waits for the result", async ({ page }) => {
+  await start(page);
+  await page.evaluate(() => {
+    const w = window as any;
+    const invoke = w.__TAURI_INTERNALS__.invoke;
+    w.__TAURI_INTERNALS__.invoke = (command: string, args: unknown) =>
+      command === "set_clock" ? new Promise((_, fail) => (w.failClock = () => fail("It was unplugged."))) : invoke(command, args);
+  });
+  await button(page, "Settings").click();
+  await button(page, "Set to this PC's time").click();
+  await closeWindow(page);
+  await expect.poll(() => hidden(page)).toBe(true);
+  expect(await gone(page)).toBe(false);
+  await page.evaluate(() => (window as any).failClock());
+  await expect(page.getByRole("alert")).toContainText("It was unplugged.");
+  await expect.poll(() => hidden(page)).toBe(false);
+});
+
+test("Exit during a save is not forgotten when the window is closed too", async ({ page }) => {
+  await start(page);
+  await assign(page, "F1, F1", "mute", "Mute");
+  await setSave(page, "hang");
+  await button(page, "Apply").click();
+  await assign(page, "F2, F2", "mute", "Mute");
+  await tray(page, "exit");
+  await closeWindow(page);
+  await expect.poll(() => hidden(page)).toBe(true);
+  await finish(page);
+  await expect(page.getByRole("dialog")).toContainText("1 unsaved change");
+  await expect.poll(() => hidden(page)).toBe(false);
+});
+
+test("closing before the choices are known still goes to the tray", async ({ page }) => {
+  await page.addInitScript(() => ((window as any).slowOptions = true));
+  await start(page);
+  await closeWindow(page);
+  await expect.poll(() => gone(page)).toBe(true);
+  expect(await closed(page)).toBe(0);
+});

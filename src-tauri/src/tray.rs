@@ -1,11 +1,14 @@
 //! The tray icon, and showing the window again.
 
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::Duration;
+
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindowBuilder};
 
-use crate::Shared;
 use crate::transport::wide;
+use crate::{Shared, explain};
 
 /// Signalled when the app is started a second time.
 const SHOW: &str = "qk100-configurator-show";
@@ -19,10 +22,9 @@ pub fn add(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show(app),
-            // The window knows about unsaved changes and shows errors.
-            id if app.get_webview_window("main").is_some() => drop(app.emit("tray", id)),
+            "clock" if app.state::<Shared>().page_alive.load(Relaxed) => drop(app.emit("tray", "clock")),
             "clock" => set_clock(app.clone()),
-            _ => app.exit(0),
+            _ => exit(app.clone()),
         })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
@@ -42,11 +44,25 @@ pub fn show(app: &AppHandle) {
     std::thread::spawn(move || {
         let window = app.get_webview_window("main").or_else(|| {
             let config = app.config().app.windows.first()?;
-            WebviewWindowBuilder::from_config(&app, config).ok()?.build().ok()
+            app.state::<Shared>().page_alive.store(false, Relaxed);
+            match WebviewWindowBuilder::from_config(&app, config).and_then(|b| b.build()) {
+                Ok(window) => Some(window),
+                Err(e) => {
+                    // Another click may have made it meanwhile.
+                    let made = app.get_webview_window("main");
+                    if made.is_none() {
+                        explain(&format!("The window cannot be opened: {e}"));
+                        if !app.state::<Shared>().tray.load(Relaxed) {
+                            app.exit(1);
+                        }
+                    }
+                    made
+                }
+            }
         });
         if let Some(window) = window {
-            let _ = window.show();
             let _ = window.unminimize();
+            let _ = window.show();
             let _ = window.set_focus();
         }
     });
@@ -58,19 +74,40 @@ fn set_clock(app: AppHandle) {
         let shared = app.state::<Shared>();
         if let Err(reason) = crate::set_clock(shared.clone()) {
             *shared.notice.lock().unwrap() = Some(reason);
+            // A window opened meanwhile has already looked for a notice.
+            let _ = app.emit("tray", "notice");
             show(&app);
         }
     });
 }
 
-/// Shows the window whenever the app is started again.
-pub fn listen(app: AppHandle) {
-    use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
+/// Leaves it to the page, which asks about unsaved changes. Quits by itself if no page answers.
+fn exit(app: AppHandle) {
+    std::thread::spawn(move || {
+        let alive = &app.state::<Shared>().page_alive;
+        if alive.swap(false, Relaxed) {
+            let _ = app.emit("tray", "exit");
+            std::thread::sleep(Duration::from_secs(3));
+        }
+        if !alive.load(Relaxed) {
+            app.exit(0);
+        }
+    });
+}
 
-    // SAFETY: the name is NUL-terminated. The handle is checked, and used until the program ends.
+/// What a second start signals. Made before anything slow, and never closed.
+pub fn show_signal() -> usize {
+    // SAFETY: the name is NUL-terminated and outlives the call.
+    unsafe { windows_sys::Win32::System::Threading::CreateEventW(std::ptr::null(), 0, 0, wide(SHOW).as_ptr()) as usize }
+}
+
+/// Shows the window whenever the app is started again.
+pub fn listen(app: AppHandle, signal: usize) {
+    use windows_sys::Win32::System::Threading::{INFINITE, WaitForSingleObject};
+
+    // SAFETY: the handle comes from `show_signal`. A null one makes the wait fail.
     std::thread::spawn(move || unsafe {
-        let event = CreateEventW(std::ptr::null(), 0, 0, wide(SHOW).as_ptr());
-        while !event.is_null() && WaitForSingleObject(event, INFINITE) == 0 {
+        while WaitForSingleObject(signal as _, INFINITE) == 0 {
             show(&app);
         }
     });

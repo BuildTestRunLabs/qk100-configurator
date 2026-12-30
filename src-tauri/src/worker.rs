@@ -77,6 +77,8 @@ pub struct Worker<H: Host> {
     keep_clock: bool,
     /// When to do that next. None: as soon as the keyboard is ready.
     clock_due: Option<Instant>,
+    /// When to try a failed read again, which a kept clock needs.
+    reread_due: Option<Instant>,
 }
 
 /// The keyboard link during a read. Ends the read when QK Config opens or the cable is pulled.
@@ -118,7 +120,7 @@ impl<H: Host> Transport for Watched<'_, H> {
 
 impl<H: Host> Worker<H> {
     pub fn new(host: H, dir: PathBuf, keep_clock: bool) -> Self {
-        Worker { host: Arc::new(host), dir, connection: Connection::Disconnected, snapshot: None, reread: false, late: false, keep_clock, clock_due: None }
+        Worker { host: Arc::new(host), dir, connection: Connection::Disconnected, snapshot: None, reread: false, late: false, keep_clock, clock_due: None, reread_due: None }
     }
 
     pub fn connection(&self) -> &Connection {
@@ -283,6 +285,12 @@ impl<H: Host> Worker<H> {
 
     /// Sets the clock if that is wanted and due.
     fn sync_clock(&mut self, now: Instant) {
+        // In the tray nobody sees that a read failed.
+        if self.keep_clock && matches!(self.connection, Connection::Failed { .. }) {
+            self.reread |= now >= *self.reread_due.get_or_insert(now + SYNC_RETRY);
+        } else {
+            self.reread_due = None;
+        }
         if self.connection == Connection::Disconnected {
             self.clock_due = None;
         }
@@ -749,6 +757,26 @@ mod tests {
         assert_eq!(synced(&host, &mut w, after(4)), 0);
         assert_eq!(synced(&host, &mut w, after(6)), 1);
         assert_eq!(w.connection(), &Connection::Ready);
+    }
+
+    #[test]
+    fn a_failed_read_is_tried_again_if_the_clock_is_kept() {
+        let (host, mut w) = plugged_in();
+        let start = Instant::now();
+        let after = |minutes: u64| start + Duration::from_secs(minutes * 60);
+        host.0.lock().unwrap().cannot_open = true;
+        assert!(matches!(settle(&mut w), Connection::Failed { .. }));
+        host.0.lock().unwrap().cannot_open = false;
+        w.sync_clock(start);
+        w.sync_clock(after(6));
+        assert!(matches!(settle(&mut w), Connection::Failed { .. }), "left to the user");
+        w.keep_clock = true;
+        w.sync_clock(after(7));
+        w.sync_clock(after(11));
+        assert!(matches!(settle(&mut w), Connection::Failed { .. }), "too soon");
+        w.sync_clock(after(13));
+        assert_eq!(settle(&mut w), Connection::Ready);
+        assert_eq!(synced(&host, &mut w, after(13)), 1);
     }
 
     #[test]

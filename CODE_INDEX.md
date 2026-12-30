@@ -91,13 +91,13 @@ The only owner of the keyboard. Runs on its own thread.
 | `Worker::tick` | One poll: vendor app, presence, then read |
 | `Worker::apply` | Save edits, report progress, update the snapshot |
 | `Worker::set_clock`, `writable` | Set the clock; the checks before any change |
-| `Worker::sync_clock` | Sets the clock on connecting and hourly, if wanted; 5 minutes after a failure |
+| `Worker::sync_clock` | Sets the clock on connecting and hourly, if wanted; tries a failed sync or read again after 5 minutes |
 | `Request`, `Worker::run` | Poll loop that serves read and save requests |
 | `read_all` | `read_keys` turned into a `Snapshot` with effective layers |
 | `Worker::read_late` | Lighting and settings, read just after the keys are shown |
 
 ## src-tauri/src/tray.rs
-`add` makes the tray icon and its menu; `show` brings the window back, or makes it again; `set_clock` serves the menu while there is no window; `listen` and `show_running` let a second start show the first window.
+`add` makes the tray icon and its menu; `show` brings the window back, or makes it again; `set_clock` serves the menu while there is no window; `exit` asks the page, and quits if no page answers; `listen` and `show_running` let a second start show the first window.
 
 ## src-tauri/src/autostart.rs
 Start with Windows, kept only in the registry: `enabled`, `set`, `update_path`.

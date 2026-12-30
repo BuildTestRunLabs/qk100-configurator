@@ -79,7 +79,9 @@ export const closeWindow = () => invoke<void>("close_window");
 export const quit = () => invoke<void>("quit");
 /** What went wrong while there was no window, once. */
 export const takeNotice = () => invoke<string | null>("take_notice");
-type TrayChoice = "clock" | "exit" | "minimise";
+/** Tells the app that this page hears the tray. Without an answer to Exit, the app quits by itself. */
+export const pageAlive = () => invoke<void>("page_alive");
+type TrayChoice = "clock" | "exit" | "minimise" | "notice";
 /** Calls `chosen` for the tray menu's entries that need the window, and for minimising to the tray. */
 export const watchTray = (chosen: (choice: TrayChoice) => void) => listen<TrayChoice>("tray", (event) => chosen(event.payload));
 export const dismissUnfinished = () => invoke<void>("dismiss_unfinished");
