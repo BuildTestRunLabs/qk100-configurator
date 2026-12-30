@@ -5,7 +5,7 @@ const names = new Map<number, [string, string?]>([
   [0x03, ["Same as below", ""]],
   [0x28, ["Enter"]],
   [0x29, ["Esc"]],
-  [0x2a, ["Backspace", "Back"]],
+  [0x2a, ["Back (Backspace)", "Back"]],
   [0x2b, ["Tab"]],
   [0x2c, ["Space"]],
   [0x32, ["ISO #", "#"]],

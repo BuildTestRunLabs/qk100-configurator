@@ -5,10 +5,13 @@
   interface Props {
     keys: KeyShape[];
     codes: number[];
+    /** Codes on the keyboard, to mark what is not saved yet. */
+    saved: number[];
     selected: number | null;
     onselect: (position: number) => void;
+    onreset: (position: number) => void;
   }
-  let { keys, codes, selected, onselect }: Props = $props();
+  let { keys, codes, saved, selected, onselect, onreset }: Props = $props();
 
   const WIDTH = 891;
   const HEIGHT = 282;
@@ -27,6 +30,7 @@
   };
 
   function move(event: KeyboardEvent, from: KeyShape) {
+    if (event.key === "Delete") return onreset(from.position);
     const direction = directions[event.key];
     if (!direction) return;
     event.preventDefault();
@@ -47,6 +51,7 @@
 
 <div class="board" role="group" aria-label="Keys">
   {#each keys as key, i (key.position)}
+    {let changed = $derived(codes[key.position] !== saved[key.position])}
     <button
       bind:this={buttons[key.position]}
       data-key
@@ -55,12 +60,17 @@
       style:width={across(key.w)}
       style:height={down(key.h)}
       tabindex={(current === null ? i === 0 : current === key.position) ? 0 : -1}
-      aria-label={`${key.name}, ${label(codes[key.position])}`}
+      class={{ changed }}
+      aria-label={`${key.name}, ${label(codes[key.position])}${changed ? ", changed" : ""}`}
       aria-pressed={selected === key.position}
       title={label(codes[key.position])}
       onfocus={() => (current = key.position)}
       onkeydown={(event) => move(event, key)}
       onclick={() => onselect(key.position)}
+      oncontextmenu={(event) => {
+        event.preventDefault();
+        onreset(key.position);
+      }}
     >
       {#each legend(codes[key.position]).split(" ") as word}<span class={{ long: word.length > 4 }}>{word}</span>{" "}{/each}
     </button>
@@ -91,6 +101,19 @@
     font-weight: 500;
     line-height: 1.15;
     cursor: pointer;
+  }
+  /* A folded corner, so the mark does not depend on colour alone. */
+  .changed::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    border: 0.55cqw solid;
+    border-color: var(--accent) var(--accent) transparent transparent;
+    border-top-right-radius: 0.5cqw;
+  }
+  button.changed[aria-pressed="true"]::after {
+    border-color: var(--on-accent) var(--on-accent) transparent transparent;
   }
   .long {
     font-size: 1.15cqw;

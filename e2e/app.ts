@@ -1,0 +1,112 @@
+import { readFileSync } from "node:fs";
+import { expect, type Page } from "@playwright/test";
+
+const data = (name: string) => JSON.parse(readFileSync(`src-tauri/data/${name}.json`, "utf8"));
+const layers: number[][] = data("factory-keymap").layers;
+
+export const snapshot = {
+  revision: 0x0127,
+  writable: true,
+  layers,
+  programmed: [false, false, false, false],
+  lighting: [],
+  settings: [],
+  macros: [],
+};
+export const ready = { connection: { state: "ready" }, snapshot };
+
+/** How the stand-in keyboard answers a save. "half" saves the lowest layer only; "hang" waits for finish(). */
+export type SaveMode = "ok" | "fail" | "half" | "hang";
+
+/** Opens the app against a stand-in for the Rust side. `replies` adds or replaces command results. */
+export async function open(page: Page, state: unknown, delay = 0, replies: Record<string, unknown> = {}) {
+  await page.addInitScript(
+    ({ state, keys, layers, delay, replies }) => {
+      const w = window as any;
+      w.calls = [];
+      w.saves = [];
+      w.saveMode = "ok";
+      w.current = structuredClone(state);
+      let handler = 0;
+      let next = 1;
+      const store = (edits: any[]) => {
+        const s = structuredClone(w.current);
+        for (const e of edits) s.snapshot.layers[e.layer][e.position] = e.code;
+        s.connection = { state: "ready" };
+        w.push(s);
+      };
+      const commands: Record<string, (args: any) => unknown> = {
+        get_state: async () => {
+          await new Promise((done) => setTimeout(done, delay));
+          return state;
+        },
+        get_layout: () => keys,
+        get_factory: () => layers,
+        list_backups: () => [],
+        get_unfinished: () => null,
+        "plugin:event|listen": (args) => {
+          handler = args.handler;
+          return 1;
+        },
+        apply_keys: async ({ edits }) => {
+          w.saves.push(edits);
+          if (w.saveMode === "hang") await new Promise<void>((done) => (w.finish = done));
+          if (w.saveMode === "fail") throw "Layer 1 was not saved correctly.";
+          if (w.saveMode === "half") {
+            const first = Math.min(...edits.map((e: any) => e.layer));
+            store(edits.filter((e: any) => e.layer === first));
+            throw "The keyboard was unplugged while saving.";
+          }
+          store(edits);
+        },
+      };
+      w.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
+        transformCallback(callback: unknown) {
+          w[`_${next}`] = callback;
+          return next++;
+        },
+        async invoke(command: string, args: any) {
+          w.calls.push(command);
+          if (command in replies) return replies[command];
+          return commands[command]?.(args);
+        },
+      };
+      w.push = (payload: unknown) => {
+        w.current = payload;
+        w[`_${handler}`]({ event: "state", id: 1, payload });
+      };
+    },
+    { state, keys: data("layout").keys, layers, delay, replies },
+  );
+  await page.goto("/");
+}
+
+export const push = (page: Page, state: unknown) => page.evaluate((s) => (window as any).push(s), state);
+export const setSave = (page: Page, mode: SaveMode) => page.evaluate((m) => ((window as any).saveMode = m), mode);
+export const finish = (page: Page) => page.evaluate(() => (window as any).finish());
+export const saves = (page: Page): Promise<{ layer: number; position: number; code: number }[][]> =>
+  page.evaluate(() => (window as any).saves);
+export const calls = (page: Page): Promise<string[]> => page.evaluate(() => (window as any).calls);
+
+export const keys = (page: Page) => page.getByRole("group", { name: "Keys" }).getByRole("button");
+export const key = (page: Page, name: string) => page.getByRole("group", { name: "Keys" }).getByRole("button", { name, exact: true });
+export const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+export const fn = (page: Page) => page.getByRole("radio", { name: "1 Fn" }).check();
+
+/** Selects a key and gives it a function through the search box. */
+export async function assign(page: Page, keyName: string, search: string, choice: string) {
+  await key(page, keyName).click();
+  await page.getByRole("searchbox").fill(search);
+  await page.getByRole("group", { name: "Functions" }).getByRole("button", { name: choice, exact: true }).click();
+}
+
+/** Nothing may scroll sideways or spill out of the window or a key. */
+export const overflow = (page: Page) =>
+  page.evaluate(() => {
+    const e = document.documentElement;
+    const clipped = [...document.querySelectorAll("[data-key]")].filter((k) => k.scrollWidth > k.clientWidth || k.scrollHeight > k.clientHeight);
+    return { x: e.scrollWidth - e.clientWidth, y: e.scrollHeight - e.clientHeight, clipped: clipped.map((k) => k.textContent) };
+  });
+export const fits = { x: 0, y: 0, clipped: [] };
+export { expect };

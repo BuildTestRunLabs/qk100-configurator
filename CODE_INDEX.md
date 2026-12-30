@@ -112,8 +112,11 @@ Types shared with Rust (checked by `state.fixture.ts`), one function per command
 ## src/lib/KeyMap.svelte
 The drawn keyboard. `move` picks the next key for an arrow press.
 
-## src/App.svelte
-Window layout, layer picker, status bar.
+## src/lib/KeyPicker.svelte, ChangeBar.svelte, Confirm.svelte
+Function search for the selected key; undo, redo, discard and apply; the one kind of pop-up.
 
-## e2e/keymap.spec.ts
-Browser tests against a stand-in for the Rust side, including contrast and overflow checks.
+## src/App.svelte
+Window layout, the draft, and the save flow: `pick` and `reset` edit the draft, `apply` asks about `warnings`, `save` sends.
+
+## e2e/
+`app.ts` is the stand-in for the Rust side and shared helpers. The `*.spec.ts` files are browser tests, including contrast and overflow checks.

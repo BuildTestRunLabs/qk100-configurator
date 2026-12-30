@@ -1,24 +1,38 @@
 <script lang="ts">
-  import { getLayout, refresh, watchState, type AppState, type KeyShape } from "./lib/api";
-  import KeyMap from "./lib/KeyMap.svelte";
+  import { applyKeys, getFactory, getLayout, refresh, watchState, type AppState, type KeyEdit, type KeyShape } from "./lib/api";
+  import ChangeBar from "./lib/ChangeBar.svelte";
+  import Confirm from "./lib/Confirm.svelte";
+  import * as draft from "./lib/draft";
+  import { mediaOnFn, mediaSwitch, needsConfirm, warnings } from "./lib/guards";
   import { label } from "./lib/keycodes";
+  import KeyMap from "./lib/KeyMap.svelte";
+  import KeyPicker from "./lib/KeyPicker.svelte";
 
   const sections = ["Keys", "Lighting", "Macros", "Screen", "Settings"];
   const layerNames = ["0 Base", "1 Fn", "2", "3"];
 
   let app = $state.raw<AppState>({ connection: { state: "disconnected" }, snapshot: null });
   let keys = $state.raw<KeyShape[]>([]);
+  let factory = $state.raw<number[][]>([]);
+  let edits = $state.raw(draft.empty);
   let layer = $state(0);
   let selected = $state<number | null>(null);
+  let panel = $state<"key" | "media">("key");
+  let saving = $state(false);
+  let message = $state.raw<{ text: string; failed: boolean } | null>(null);
+  let question = $state.raw<{ title: string; lines: string[]; action: string; onaction: () => void } | null>(null);
 
   getLayout().then((k) => (keys = k));
+  getFactory().then((f) => (factory = f));
   watchState((s) => (app = s));
 
   const version = (revision: number) => `${revision >> 8}.${(revision & 0xff).toString(16).padStart(2, "0")}`;
 
   let snapshot = $derived(app.snapshot);
   let connection = $derived(app.connection);
-  let codes = $derived(snapshot?.layers[layer]);
+  let saved = $derived(snapshot?.layers);
+  let layers = $derived(saved && draft.view(edits, saved));
+  let changes = $derived(saved ? draft.changes(edits, saved) : []);
   let selectedKey = $derived(keys.find((k) => k.position === selected));
   let status = $derived.by(() => {
     switch (connection.state) {
@@ -28,13 +42,98 @@
         return "Close QK Config to continue";
       case "reading":
         return "Reading the keyboard...";
+      case "applying":
+        return `Saving layer ${Math.min(connection.done + 1, connection.total)} of ${connection.total}`;
       case "failed":
         return connection.message;
       case "ready":
         return snapshot ? `Connected, firmware ${version(snapshot.revision)}` : "Connected";
     }
   });
+  let blocked = $derived.by(() => {
+    if (snapshot && !snapshot.writable) return "This firmware is view only";
+    switch (connection.state) {
+      case "disconnected":
+        return "Plug in the keyboard to apply";
+      case "vendorAppRunning":
+        return "Close QK Config to apply";
+      case "reading":
+        return "Wait for the keyboard to be read";
+      case "failed":
+        return "Read the keyboard again first";
+      default:
+        return null;
+    }
+  });
+
+  function change(list: KeyEdit[]) {
+    if (!saved) return;
+    edits = draft.edit(edits, list, saved);
+    message = null;
+  }
+
+  function pick(code: number) {
+    if (selected === null) return;
+    const use = [{ layer, position: selected, code }];
+    if (!needsConfirm(code)) return change(use);
+    question = {
+      title: `Use "${label(code)}"?`,
+      lines: [
+        code === 0xf8
+          ? "Holding this key puts the keyboard back to factory settings."
+          : "This key can disconnect the keyboard from this PC.",
+      ],
+      action: "Use it",
+      onaction: () => change(use),
+    };
+  }
+
+  function reset(position: number) {
+    if (factory.length) change([{ layer, position, code: factory[layer][position] }]);
+  }
+
+  function preset(list: KeyEdit[]) {
+    change(list);
+    layer = 1;
+  }
+
+  function apply() {
+    const risks = warnings(layers!);
+    if (!risks.length) return void save();
+    question = {
+      title: "Apply these changes?",
+      lines: [...risks, "You can still use the mouse to change this back."],
+      action: "Apply anyway",
+      onaction: save,
+    };
+  }
+
+  async function save() {
+    if (saving || blocked || !changes.length) return;
+    saving = true;
+    message = null;
+    try {
+      await applyKeys(changes);
+      message = { text: "Saved to the keyboard", failed: false };
+    } catch (reason) {
+      message = { text: String(reason), failed: true };
+    } finally {
+      saving = false;
+    }
+  }
+
+  function shortcut(event: KeyboardEvent) {
+    // Text boxes have their own undo, and pop-ups come first.
+    if (!event.ctrlKey || event.altKey || question || event.target instanceof HTMLInputElement) return;
+    const name = event.key.toLowerCase();
+    if (name === "z" && !event.shiftKey) edits = draft.undo(edits);
+    else if (name === "y" || name === "z") edits = draft.redo(edits);
+    else return;
+    event.preventDefault();
+  }
 </script>
+
+<svelte:window onkeydown={shortcut} />
 
 <div class="app">
   <nav aria-label="Sections">
@@ -47,23 +146,57 @@
   </nav>
 
   <main>
-    <h2>Keys</h2>
-    {#if codes && keys.length}
-      <fieldset>
-        <legend>Layer</legend>
-        {#each layerNames as name, i}
-          <label><input type="radio" name="layer" value={i} bind:group={layer} /><span>{name}</span></label>
-        {/each}
-      </fieldset>
-      <KeyMap {keys} {codes} {selected} onselect={(p) => (selected = p)} />
-      <p class="detail">
-        {#if selectedKey}
-          <strong>{selectedKey.name}</strong> on layer {layerNames[layer]}: {label(codes[selectedKey.position])}
-        {:else}
-          Select a key to see what it does.
-        {/if}
-      </p>
+    {#if layers && saved && keys.length}
+      <header>
+        <h2>Keys</h2>
+        <fieldset>
+          <legend>Layer</legend>
+          {#each layerNames as name, i}
+            <label class="chip"><input type="radio" name="layer" value={i} bind:group={layer} /><span>{name}</span></label>
+          {/each}
+        </fieldset>
+        <button class="tool" aria-pressed={panel === "media"} onclick={() => (panel = panel === "media" ? "key" : "media")}>
+          Media keys
+        </button>
+      </header>
+      <div class="map">
+        <KeyMap
+          {keys}
+          codes={layers[layer]}
+          saved={saved[layer]}
+          {selected}
+          onselect={(p) => {
+            selected = p;
+            panel = "key";
+          }}
+          onreset={reset}
+        />
+      </div>
+      {#if panel === "media"}
+        <section class="cards" aria-label="Media keys">
+          <button onclick={() => preset(mediaOnFn())}>
+            <strong>Fn + F7 to F12</strong>
+            <span>Hold Fn and press F7 to F12 for previous, play, next, mute, volume down and volume up.</span>
+          </button>
+          <button onclick={() => preset(mediaSwitch(saved))}>
+            <strong>Fn + Esc switches F7 to F12</strong>
+            <span>Fn + Esc turns F7 to F12 into media keys, and back again. Uses layer 2 and replaces what is on it.</span>
+          </button>
+        </section>
+      {:else if selectedKey}
+        <KeyPicker
+          key={selectedKey.name}
+          {layer}
+          layerName={layerNames[layer]}
+          code={layers[layer][selectedKey.position]}
+          onpick={pick}
+          onreset={() => reset(selectedKey.position)}
+        />
+      {:else}
+        <p class="detail">Select a key to change it.</p>
+      {/if}
     {:else}
+      <h2>Keys</h2>
       <p class="empty">
         {connection.state === "disconnected"
           ? "Plug in the QK100 with its USB cable."
@@ -72,16 +205,40 @@
     {/if}
   </main>
 
+  {#if message}
+    <p class={["message", { failed: message.failed }]} role={message.failed ? "alert" : "status"}>
+      <span>{message.text}</span>
+      <button onclick={() => (message = null)}>Dismiss</button>
+    </p>
+  {/if}
+
   <footer>
     <span class="dot {connection.state}" aria-hidden="true"></span>
     <span role="status">{status}</span>
-    {#if snapshot && connection.state !== "ready"}<span class="note">Showing the last read</span>{/if}
+    {#if snapshot && connection.state !== "ready" && connection.state !== "applying"}<span class="note">Showing the last read</span>{/if}
     {#if snapshot && !snapshot.writable}<span class="note">View only: this app supports firmware 1.27</span>{/if}
     {#if connection.state === "ready" || connection.state === "failed"}
-      <button onclick={refresh}>Read again</button>
+      <button onclick={refresh} disabled={saving}>Read again</button>
+    {/if}
+    {#if snapshot}
+      <ChangeBar
+        count={changes.length}
+        {blocked}
+        {saving}
+        canUndo={draft.canUndo(edits)}
+        canRedo={draft.canRedo(edits)}
+        onundo={() => (edits = draft.undo(edits))}
+        onredo={() => (edits = draft.redo(edits))}
+        ondiscard={() => saved && (edits = draft.discard(edits, saved))}
+        onapply={apply}
+      />
     {/if}
   </footer>
 </div>
+
+{#if question}
+  <Confirm {...question} onclose={() => (question = null)} />
+{/if}
 
 <style>
   :global(:root) {
@@ -108,11 +265,11 @@
   }
   .app {
     display: grid;
-    grid-template: 1fr auto / 176px 1fr;
+    grid-template: minmax(0, 1fr) auto auto / 176px minmax(0, 1fr);
     height: 100vh;
   }
   nav {
-    grid-row: 1 / 3;
+    grid-row: 1 / 4;
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -128,15 +285,43 @@
     margin: 0;
     font-size: 22px;
   }
-  button {
+  :global(button) {
+    padding: 5px 13px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--key);
+    color: var(--text);
     font: inherit;
+    cursor: pointer;
+  }
+  :global(button:hover:enabled) {
+    background: var(--hover);
+  }
+  :global(button:disabled) {
+    color: var(--muted);
+    cursor: default;
+  }
+  :global(button.primary:enabled) {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+  .tool {
+    margin-left: auto;
+  }
+  .tool[aria-pressed="true"] {
+    border-color: var(--accent);
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 22px;
   }
   nav button {
     padding: 8px 12px;
     border: 0;
-    border-radius: 8px;
     background: none;
-    color: var(--text);
     text-align: left;
   }
   nav button[aria-current] {
@@ -149,11 +334,16 @@
   main {
     display: flex;
     flex-direction: column;
-    gap: 18px;
-    padding: 20px 28px;
-    overflow: auto;
+    gap: 16px;
+    min-height: 0;
+    padding: 16px 28px;
   }
-  fieldset {
+  /* Leaves room for the panel below at any window shape. */
+  .map {
+    width: 100%;
+    max-width: calc((100vh - 400px) * 891 / 282);
+  }
+  :global(fieldset) {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -167,31 +357,63 @@
     padding: 0;
     color: var(--muted);
   }
-  label {
+  :global(.hidden) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  :global(.chip) {
     position: relative;
     cursor: pointer;
   }
-  label input {
+  :global(.chip input) {
     position: absolute;
     opacity: 0;
   }
-  label span {
+  :global(.chip span) {
     display: block;
     min-width: 28px;
-    padding: 4px 14px;
+    padding: 3px 13px;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: var(--panel);
     text-align: center;
   }
-  label input:checked + span {
+  :global(.chip input:checked + span) {
     border-color: var(--accent);
     background: var(--accent);
     color: var(--on-accent);
   }
-  label input:focus-visible + span {
+  :global(.chip input:focus-visible + span) {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .cards button {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 14px 18px;
+    text-align: left;
+  }
+  .message {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0;
+    padding: 6px 28px;
+    border-top: 1px solid var(--line);
+    background: var(--hover);
+  }
+  .message.failed {
+    border-top: 2px solid light-dark(#c4460a, #ff9a62);
   }
   .detail {
     margin: 0;
@@ -214,18 +436,6 @@
     border-top: 1px solid var(--line);
     background: var(--panel);
   }
-  footer button {
-    margin-left: auto;
-    padding: 4px 14px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--key);
-    color: var(--text);
-    cursor: pointer;
-  }
-  footer button:hover {
-    background: var(--hover);
-  }
   .note {
     color: var(--muted);
   }
@@ -235,7 +445,8 @@
     border-radius: 50%;
     background: light-dark(#8a8f99, #7d838f);
   }
-  .dot.ready {
+  .dot.ready,
+  .dot.applying {
     background: light-dark(#1b8a4b, #4ccb82);
   }
   .dot.failed,
