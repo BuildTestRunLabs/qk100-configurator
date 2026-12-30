@@ -30,9 +30,9 @@
   {/each}
 </fieldset>
 
-{#if effect && effect.value !== 6}
-  <fieldset class="rows" {disabled}>
-    <legend class="hidden">Look</legend>
+<fieldset class="rows" {disabled}>
+  <legend class="hidden">Look</legend>
+  {#if effect && effect.value !== 6}
     <div class="row" role="radiogroup" aria-label="Colours">
       <span class="name" aria-hidden="true">Colours</span>
       {#each effect.many ? ["One colour", "Many colours"] : ["One colour"] as name, value}
@@ -56,13 +56,13 @@
         Clr- on the keyboard: Fn+V and Fn+B unless you changed them.
       </p>
     {/if}
-  </fieldset>
-{/if}
-
-<p class="hint">
-  Changes made with the keyboard's own keys do not appear here, and Apply replaces them. The keyboard stores one chosen colour; "Many colours" is its own fixed set. The white Caps Lock and
-  Num Lock lights cover their side of the bar and follow its brightness. Their colour is fixed in the keyboard.
-</p>
+  {/if}
+  <p class="hint">
+    Changes made with the keyboard's own keys do not appear here, and Apply replaces them. The keyboard stores one chosen colour; "Many
+    colours" is its own fixed set. The white Caps Lock and Num Lock lights cover their side of the bar and follow its brightness. Their
+    colour is fixed in the keyboard.
+  </p>
+</fieldset>
 
 {#snippet slider(name: string, position: number)}
   <label class="row">

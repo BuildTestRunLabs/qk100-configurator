@@ -135,6 +135,16 @@ test("both pages wait for their data", async ({ page }) => {
   await expect(page.getByRole("radio", { name: "5 minutes" })).toBeChecked();
 });
 
+test("the light bar's tips are inside its box, for every effect", async ({ page }) => {
+  await light(page);
+  for (const name of ["Wave", "Scan", "Off"]) {
+    await effect(page, name).check();
+    await expect(page.locator("main .rows")).toContainText("Changes made with the keyboard's own keys");
+    await expect(page.locator("main .hint")).toHaveCount(name === "Scan" ? 2 : 1);
+    await expect(page.locator("main .rows .hint")).toHaveCount(name === "Scan" ? 2 : 1);
+  }
+});
+
 test("the sleep time says it does nothing on the cable", async ({ page }) => {
   await light(page);
   await button(page, "Settings").click();
