@@ -747,6 +747,7 @@
     font-weight: 600;
   }
   :global(.rows) {
+    display: flex;
     flex-direction: column;
     align-items: stretch;
     gap: 14px;
@@ -781,6 +782,9 @@
     max-width: 75ch;
     margin: 0;
     color: var(--muted);
+  }
+  :global(.rows .hint) {
+    margin-top: -6px;
   }
   .message {
     display: flex;

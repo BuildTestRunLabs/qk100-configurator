@@ -15,6 +15,18 @@ const some = (page: Page) => page.getByRole("radio", { name: "Keep the newest" }
 const number = (page: Page) => page.getByRole("textbox", { name: "Backups to keep" });
 const kept = (page: Page) => page.evaluate(() => (window as any).preferences?.keepBackups);
 
+test("the settings are in four boxes, each with its own tip", async ({ page }) => {
+  await start(page);
+  await expect(page.locator("main .rows")).toContainText([
+    /Time format.*Date.*Clock.*Sync automatically.*without Apply/s,
+    /Sleep after.*not on the cable/s,
+    /Backups.*before each Apply/s,
+    /This app.*In the tray/s,
+  ]);
+  await expect(page.locator("main .rows .hint")).toHaveCount(4);
+  await expect(page.locator("main .hint")).toHaveCount(4);
+});
+
 test("all backups are kept unless a number is chosen", async ({ page }) => {
   await start(page);
   await expect(all(page)).toBeChecked();

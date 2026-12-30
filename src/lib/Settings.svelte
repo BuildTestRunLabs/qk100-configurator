@@ -15,38 +15,28 @@
     onclock: () => void;
   }
   let { now, disabled, clockBlocked, options, onoption, onedit, onclock }: Props = $props();
-
-  const choices = [
-    { name: "Sleep after", position: SLEEP, options: sleepTimes },
-    { name: "Time format", position: TIME_FORMAT, options: timeFormats },
-    { name: "Date", position: DATE_ORDER, options: dateOrders },
-  ];
 </script>
 
-<fieldset class="rows" {disabled}>
-  <legend class="hidden">Settings</legend>
-  {#each choices as { name, position, options }}
-    <div class="row" role="radiogroup" aria-label={name} aria-describedby={position === SLEEP ? "sleep-hint" : undefined}>
-      <span class="name" aria-hidden="true">{name}</span>
-      {#each options as option, value}
-        <label class="chip">
-          <input
-            type="radio"
-            name="setting{position}"
-            checked={now[position] === value}
-            onchange={() => onedit([{ layer: SETTINGS, position, code: value }])}
-          /><span>{option}</span>
-        </label>
-      {/each}
-      {#if position === SLEEP}
-        <span class="note" id="sleep-hint">Wireless only, not on the cable</span>
-      {/if}
-    </div>
-  {/each}
-</fieldset>
+{#snippet choice(name: string, position: number, options: string[], tip?: string)}
+  <div class="row" role="radiogroup" aria-label={name} aria-describedby={tip}>
+    <span class="name" aria-hidden="true">{name}</span>
+    {#each options as option, value}
+      <label class="chip">
+        <input
+          type="radio"
+          name="setting{position}"
+          checked={now[position] === value}
+          onchange={() => onedit([{ layer: SETTINGS, position, code: value }])}
+        /><span>{option}</span>
+      </label>
+    {/each}
+  </div>
+{/snippet}
 
 <fieldset class="rows" {disabled}>
-  <legend class="hidden">Clock</legend>
+  <legend class="hidden">Date and time</legend>
+  {@render choice("Time format", TIME_FORMAT, timeFormats)}
+  {@render choice("Date", DATE_ORDER, dateOrders)}
   <div class="row">
     <span class="name">Clock</span>
     <button onclick={onclock} disabled={clockBlocked !== null} title={clockBlocked}>Set to this PC's time</button>
@@ -59,15 +49,14 @@
       />Sync automatically
     </label>
   </div>
+  <p class="hint">
+    The clock is set at once, without Apply. "Sync automatically" sets it each time the keyboard connects and every hour while this app is
+    running, also in the tray.
+  </p>
 </fieldset>
 
-<p class="hint">
-  The clock is set at once, without Apply. "Sync automatically" sets it each time the keyboard connects and every hour while this app is
-  running, also in the tray.
-</p>
-
-<style>
-  .note {
-    color: var(--muted);
-  }
-</style>
+<fieldset class="rows" {disabled}>
+  <legend class="hidden">Sleep</legend>
+  {@render choice("Sleep after", SLEEP, sleepTimes, "sleep-hint")}
+  <p class="hint" id="sleep-hint">The keyboard sleeps only over Bluetooth or the wireless receiver, not on the cable.</p>
+</fieldset>

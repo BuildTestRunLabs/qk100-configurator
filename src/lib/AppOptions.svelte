@@ -29,9 +29,8 @@
       </label>
     {/each}
   </div>
+  <p class="hint">
+    In the tray, the app keeps running without a window. Select its icon by the Windows clock to open it, or right-click the icon to exit.
+    With Windows, it starts in the tray.
+  </p>
 </fieldset>
-
-<p class="hint">
-  In the tray, the app keeps running without a window. Select its icon by the Windows clock to open it, or right-click the icon to exit.
-  With Windows, it starts in the tray.
-</p>

@@ -138,7 +138,7 @@ test("both pages wait for their data", async ({ page }) => {
 test("the sleep time says it does nothing on the cable", async ({ page }) => {
   await light(page);
   await button(page, "Settings").click();
-  await expect(page.getByRole("radiogroup", { name: "Sleep after" })).toHaveAccessibleDescription("Wireless only, not on the cable");
+  await expect(page.getByRole("radiogroup", { name: "Sleep after" })).toHaveAccessibleDescription(/not on the cable/);
 });
 
 test("pages that were not read say so when nothing is being read", async ({ page }) => {
