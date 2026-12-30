@@ -39,7 +39,7 @@ export const effects = [
   { value: 2, name: "Breathe", about: "Fades in and out", colour: true, many: true, speed: true },
   { value: 3, name: "Cycle", about: "Changes from one colour to the next", colour: false, many: false, speed: true },
   { value: 4, name: "Bright", about: "Steady colour", colour: true, many: false, speed: false },
-  { value: 5, name: "Scan cycle", about: "A rainbow scans along the bar", colour: false, many: false, speed: true },
+  { value: 5, name: "Scan", about: "Lights run along the bar and back", colour: false, many: false, speed: true },
   { value: 6, name: "Off", about: "The bar stays dark", colour: false, many: false, speed: false },
 ];
 

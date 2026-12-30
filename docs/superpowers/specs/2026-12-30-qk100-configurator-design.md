@@ -109,7 +109,7 @@ A UI test must cover each rule, including pressing Esc on every pop-up while the
 ### Light bar
 
 - The board has six lights in the bar above the screen and none under the keys.
-- Six effects: Wave, Breathe, Cycle, Bright, Scan cycle (QK Config: Extension) and Off. Brightness and speed 1 to 5. One colour or many for Wave and Breathe, one colour for Bright, their own colours for the others.
+- Six effects: Wave, Breathe, Cycle, Bright, Scan (QK Config: Extension) and Off. Brightness and speed 1 to 5. One colour or many for Wave and Breathe, one colour for Bright, their own colours for the others.
 - The white Caps Lock and Num Lock lights are drawn by the firmware over the bar. Their colour cannot be changed.
 - No direction control: the firmware does not appear to use the value.
 
@@ -178,7 +178,7 @@ Measured on hardware: a reply must repeat the command's first three bytes, and t
 | `72` | Upload LCD animation | See 5.6 | A |
 | `20` | Lighting-related live mode | Not used | C |
 
-The QK100 has six effects, 1 to 6. The firmware treats 0 as 6, which blanks the lights. (A) QK Config's names in list order are Wave, Breathe, Cycle, Bright, Extension, Off; all six match, seen on the keyboard; this app calls Extension "Scan cycle". (A) The 20 rows in QK Config's database are shared by all models.
+The QK100 has six effects, 1 to 6. The firmware treats 0 as 6, which blanks the lights. (A) QK Config's names in list order are Wave, Breathe, Cycle, Bright, Extension, Off; all six match, seen on the keyboard; this app calls Extension "Scan". (A) The 20 rows in QK Config's database are shared by all models.
 
 The firmware can read back every section the app writes, except LCD animations and the clock. The app reads all of them on connect and verifies each write. Only the LCD tab says "last uploaded from this PC".
 

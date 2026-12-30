@@ -49,6 +49,12 @@
     {/if}
     {@render slider("Brightness", BRIGHTNESS)}
     {#if effect.speed}{@render slider("Speed", SPEED)}{/if}
+    {#if effect.name === "Scan"}
+      <p class="hint">
+        A PC can only start it as a rainbow. For one of the keyboard's built-in colours, apply it, then press Light Clr+ or Light
+        Clr- on the keyboard: Fn+V and Fn+B unless you changed them.
+      </p>
+    {/if}
   </fieldset>
 {/if}
 

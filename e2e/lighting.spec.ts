@@ -70,7 +70,7 @@ test("only the controls an effect uses are shown", async ({ page }) => {
     ["Breathe", [1, 1, 1, 1]],
     ["Cycle", [0, 0, 1, 1]],
     ["Bright", [1, 0, 0, 1]],
-    ["Scan cycle", [0, 0, 1, 1]],
+    ["Scan", [0, 0, 1, 1]],
     ["Off", [0, 0, 0, 0]],
   ] as const) {
     await effect(page, name).check();
@@ -79,6 +79,14 @@ test("only the controls an effect uses are shown", async ({ page }) => {
   await effect(page, "Wave").check();
   await many.check();
   await expect(colour).toHaveCount(0);
+});
+
+test("Scan says how to get one colour", async ({ page }) => {
+  await light(page);
+  const tip = page.getByText("A PC can only start it as a rainbow");
+  await expect(tip).toHaveCount(0);
+  await effect(page, "Scan").check();
+  await expect(tip).toBeVisible();
 });
 
 test("dragging a slider is one step to undo", async ({ page }) => {

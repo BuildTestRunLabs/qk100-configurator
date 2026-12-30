@@ -97,7 +97,7 @@ Written with `probe light`, each write read back. Watched by the user, Caps Lock
 | Check | Result |
 |---|---|
 | Effects 1 to 4 with green set | Wave, Breathe, Cycle, Bright, as named in QK Config |
-| Effect 5 with green set | A rainbow scan. The colour is ignored. Called "Scan cycle" in the app at the user's wish |
+| Effect 5 with green set | A rainbow scan. The colour is ignored. Called "Scan" in the app at the user's wish |
 | 20 lighting writes in three rounds | All verified. The user's own lighting was put back each time and read |
 | Where the lights are | Only in the bar above the screen |
 | Which effects show many colours | From the firmware, not reported by the user |

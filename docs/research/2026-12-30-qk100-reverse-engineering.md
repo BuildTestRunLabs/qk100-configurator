@@ -143,6 +143,8 @@ Found on 2026-12-30 while planning the lighting stage. Corrects design sections 
 | Clock packet | Byte 2 = `5A` sets the time from bytes 3 to 8 and the weekday from byte 10. Byte 0 = `5A` also changes a screen selection, so leave it 0 (`327C`) | O |
 | After a clock packet | The screen page is reset and redrawn. An animation may stop showing | I |
 | What is lit | Six RGB lights in the bar above the screen, three on each side. This board has no lights under the keys (reported by the user; the firmware drives six) | O |
+| Colour of effect 5 (Scan) | `530A` and `58A8` use one of 8 built-in colours if the colour number at `20000191` is below 8, else the rainbow. They never read the stored RGB or byte 8. `3460` sets the number to `FF` when lighting is loaded, so a PC write gives the rainbow. Only events `99` and `9A` (Light Clr+ and Light Clr-) are seen to change it | O |
+| Smoothness of the effects | Scan switches lights fully on or off, two at a time, with no fade (`58A8`). Breathe has 64 levels up and down (table at `1141F`), multiplied by the brightness and cut to whole numbers (`5570`), so low brightness leaves fewer steps. No stored value changes this | O |
 | Caps Lock light | While Caps Lock is on, `5570` draws lights 0 to 2 with red, green and blue all equal to the brightness: white, dimmer at lower brightness. No stored value sets the colour | O |
 | Num Lock light | Lights 3 to 5 are drawn white the same way. The code does it while the Num Lock bit is 0, which looks like "off"; the user describes "on". Needs a look | O, meaning open |
 
