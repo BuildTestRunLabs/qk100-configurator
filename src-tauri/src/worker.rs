@@ -7,10 +7,11 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::apply::{ApplyError, KeyEdit, apply, forget_unfinished, read_layers};
+use crate::apply::{ApplyError, KeyEdit, LIGHTING, SETTINGS, apply, forget_unfinished, in_effect};
 use crate::backup::read_keys;
+use crate::device::read_section;
 use crate::keymap::Layer;
-use crate::protocol::{self, Payload};
+use crate::protocol::{self, Payload, Section};
 use crate::transport::{LinkError, Transport};
 
 /// The firmware revision this app was checked against. Others are view-only.
@@ -24,7 +25,7 @@ pub enum Connection {
     VendorAppRunning,
     Reading,
     Ready,
-    /// Saving key layers: finished and in total.
+    /// Saving layers, lighting and settings: finished and in total.
     Applying { done: usize, total: usize },
     Failed { message: String },
 }
@@ -42,6 +43,9 @@ pub struct Snapshot {
     pub writable: bool,
     pub layers: [Vec<u8>; 4],
     pub programmed: [bool; 4],
+    /// Bytes in effect. None until read, which happens after the keys are shown.
+    pub lighting: Option<Vec<u8>>,
+    pub settings: Option<Vec<u8>>,
 }
 
 /// The computer the worker runs on.
@@ -59,6 +63,8 @@ pub struct Worker<H: Host> {
     snapshot: Option<Snapshot>,
     /// A new read was asked for.
     reread: bool,
+    /// Lighting and settings are still to be read.
+    late: bool,
 }
 
 /// The keyboard link during a read. Ends the read when QK Config opens or the cable is pulled.
@@ -100,7 +106,7 @@ impl<H: Host> Transport for Watched<'_, H> {
 
 impl<H: Host> Worker<H> {
     pub fn new(host: H, dir: PathBuf) -> Self {
-        Worker { host: Arc::new(host), dir, connection: Connection::Disconnected, snapshot: None, reread: false }
+        Worker { host: Arc::new(host), dir, connection: Connection::Disconnected, snapshot: None, reread: false, late: false }
     }
 
     pub fn connection(&self) -> &Connection {
@@ -132,6 +138,11 @@ impl<H: Host> Worker<H> {
         } else {
             match self.connection {
                 Connection::Reading => self.read(),
+                Connection::Ready if self.late && !self.reread => {
+                    self.late = false;
+                    self.connection = self.read_late();
+                    return Some(self.connection.clone());
+                }
                 Connection::Ready | Connection::Failed { .. } if !self.reread => return None,
                 _ => {
                     self.reread = false;
@@ -150,19 +161,50 @@ impl<H: Host> Worker<H> {
             read_all(&mut Watched { link, host: &*self.host, ended: false }, &self.dir)
         });
         match result {
-            Ok(snapshot) => {
+            Ok(mut snapshot) => {
+                if let Some(old) = self.snapshot.take() {
+                    (snapshot.lighting, snapshot.settings) = (old.lighting, old.settings);
+                }
                 self.snapshot = Some(snapshot);
+                self.late = true;
                 Connection::Ready
             }
-            Err(_) if self.host.vendor_app_running() => Connection::VendorAppRunning,
-            Err(LinkError::Disconnected) => Connection::Disconnected,
-            Err(LinkError::Unopenable) => Connection::Failed {
+            Err(e) => self.failed(e),
+        }
+    }
+
+    /// Reads what the Keys page does not need, so that it does not have to wait.
+    fn read_late(&mut self) -> Connection {
+        let result = self.host.open().and_then(|link| {
+            let mut t = Watched { link, host: &*self.host, ended: false };
+            let mut part = |s, layer| {
+                let raw = read_section(&mut t, s)?;
+                in_effect(&self.dir, layer, &raw).ok_or(LinkError::Corrupt)
+            };
+            Ok((part(Section::Lighting, LIGHTING)?, part(Section::Settings, SETTINGS)?))
+        });
+        match result {
+            Ok((lighting, settings)) => {
+                if let Some(s) = &mut self.snapshot {
+                    (s.lighting, s.settings) = (Some(lighting), Some(settings));
+                }
+                Connection::Ready
+            }
+            Err(e) => self.failed(e),
+        }
+    }
+
+    fn failed(&self, e: LinkError) -> Connection {
+        match e {
+            _ if self.host.vendor_app_running() => Connection::VendorAppRunning,
+            LinkError::Disconnected => Connection::Disconnected,
+            LinkError::Unopenable => Connection::Failed {
                 message: "The keyboard is plugged in but cannot be opened. Close other keyboard software, then select Read again.".into(),
             },
-            Err(LinkError::Rejected) => Connection::Failed {
+            LinkError::Rejected => Connection::Failed {
                 message: "The keyboard did not accept a read request. Unplug it, plug it back in, then try again.".into(),
             },
-            Err(LinkError::Corrupt) => Connection::Failed {
+            LinkError::Corrupt => Connection::Failed {
                 message: "Data from the keyboard arrived damaged. Try another USB port or cable.".into(),
             },
         }
@@ -191,10 +233,12 @@ impl<H: Host> Worker<H> {
         };
         self.connection = Connection::Ready;
         let result = match result {
-            Ok(layers) => {
+            Ok([a, b, c, d, lighting, settings]) => {
+                self.late = false;
                 if let Some(s) = &mut self.snapshot {
-                    s.programmed = layers.each_ref().map(Layer::is_programmed);
-                    s.layers = layers.map(|l| l.0.to_vec());
+                    s.layers = [a, b, c, d];
+                    s.programmed = programmed(&s.layers);
+                    (s.lighting, s.settings) = (Some(lighting), Some(settings));
                 }
                 Ok(())
             }
@@ -214,7 +258,8 @@ impl<H: Host> Worker<H> {
             if self.tick().is_some() {
                 changed(&self);
             }
-            let wait = if self.connection == Connection::Reading { Duration::ZERO } else { POLL };
+            let busy = self.connection == Connection::Reading || (self.connection == Connection::Ready && self.late);
+            let wait = if busy { Duration::ZERO } else { POLL };
             match requests.recv_timeout(wait) {
                 Ok(Request::Refresh) => self.refresh(),
                 Ok(Request::Dismiss) => self.dismiss(),
@@ -231,14 +276,22 @@ impl<H: Host> Worker<H> {
 
 fn read_all(t: &mut dyn Transport, dir: &Path) -> Result<Snapshot, LinkError> {
     let (revision, raw) = read_keys(t)?;
-    let layers = read_layers(dir, &raw).ok_or(LinkError::Corrupt)?;
-    let programmed = layers.each_ref().map(Layer::is_programmed);
+    let mut layers = raw;
+    for (i, layer) in layers.iter_mut().enumerate() {
+        *layer = in_effect(dir, i as u8, layer).ok_or(LinkError::Corrupt)?;
+    }
     Ok(Snapshot {
         revision,
         writable: revision == SUPPORTED_REVISION,
-        layers: layers.map(|l| l.0.to_vec()),
-        programmed,
+        programmed: programmed(&layers),
+        layers,
+        lighting: None,
+        settings: None,
     })
+}
+
+fn programmed(layers: &[Vec<u8>; 4]) -> [bool; 4] {
+    layers.each_ref().map(|l| Layer::from_bytes(l).is_some_and(|l| l.is_programmed()))
 }
 
 #[cfg(test)]
@@ -263,6 +316,11 @@ mod tests {
         rested: u64,
         cannot_open: bool,
         layers: Option<[[u8; 192]; 4]>,
+        lighting: Option<[u8; 64]>,
+        /// Operations sent, in order.
+        ops: Vec<u8>,
+        /// Refuse everything in the next session.
+        refuse: bool,
     }
 
     /// The simulator, with events in the outside world while it is in use.
@@ -275,6 +333,10 @@ mod tests {
             w.vendor_app |= w.vendor_app_after.is_some_and(|n| w.packets >= n);
             let sent = self.0.send(p);
             w.layers = Some(self.0.layers);
+            w.lighting = Some(self.0.lighting);
+            if p[0] == 4 {
+                w.ops.push(p[1]);
+            }
             sent
         }
         fn receive(&mut self) -> Result<Payload, LinkError> {
@@ -310,6 +372,10 @@ mod tests {
             sim.fault = w.fault_after.map(Fault::DisconnectAfter);
             sim.revision = w.revision.unwrap_or(sim.revision);
             sim.layers = w.layers.unwrap_or(sim.layers);
+            sim.lighting = w.lighting.unwrap_or(sim.lighting);
+            if w.refuse {
+                sim.fault = Some(Fault::Reject(u32::MAX));
+            }
             if w.refuse_then_unplug {
                 sim.fault = Some(Fault::Reject(u32::MAX));
             }
@@ -384,8 +450,9 @@ mod tests {
         w.refresh();
         assert_eq!(w.tick(), Some(Connection::Reading));
         assert_eq!(w.tick(), Some(Connection::Ready));
+        assert_eq!(w.tick(), Some(Connection::Ready));
         assert_eq!(w.tick(), None);
-        assert_eq!(host.0.lock().unwrap().opens, 2);
+        assert_eq!(host.0.lock().unwrap().opens, 4);
     }
 
     #[test]
@@ -436,7 +503,7 @@ mod tests {
         assert_eq!(w.tick(), Some(Connection::Disconnected));
         host.0.lock().unwrap().plugged_in = true;
         assert_eq!(settle(&mut w), Connection::Ready);
-        assert_eq!(host.0.lock().unwrap().opens, 2);
+        assert_eq!(host.0.lock().unwrap().opens, 4);
     }
 
     #[test]
@@ -445,19 +512,66 @@ mod tests {
         assert_eq!(w.tick(), Some(Connection::Reading));
         assert_eq!(host.0.lock().unwrap().opens, 0);
         assert_eq!(w.tick(), Some(Connection::Ready));
+        // Lighting and settings arrive with the second one.
+        assert_eq!(w.tick(), Some(Connection::Ready));
         assert_eq!(w.tick(), None);
     }
 
     #[test]
-    fn connecting_reads_only_what_the_window_shows() {
+    fn keys_are_shown_before_lighting_is_read() {
+        let (host, mut w) = plugged_in();
+        w.tick();
+        assert_eq!(w.tick(), Some(Connection::Ready));
+        let s = w.snapshot().unwrap();
+        assert_eq!((s.layers[0][1], &s.lighting, &s.settings), (0x29, &None, &None));
+        assert_eq!(host.0.lock().unwrap().ops, [5, 2, 0x10, 2, 0x10, 2, 0x10, 2, 0x10, 2]);
+        host.0.lock().unwrap().ops.clear();
+        assert_eq!(w.tick(), Some(Connection::Ready));
+        assert_eq!(host.0.lock().unwrap().ops, [0x12, 2, 0x16, 2]);
+        let s = w.snapshot().unwrap();
+        assert_eq!((s.lighting.as_ref().unwrap()[0], s.settings.as_ref().unwrap()[8]), (4, 2));
+    }
+
+    #[test]
+    fn a_failed_late_read_keeps_the_keys() {
+        let (host, mut w) = plugged_in();
+        w.tick();
+        w.tick();
+        host.0.lock().unwrap().refuse = true;
+        assert!(matches!(w.tick(), Some(Connection::Failed { .. })));
+        assert_eq!(w.snapshot().unwrap().layers[0][1], 0x29);
+        assert_eq!(w.tick(), None);
+        host.0.lock().unwrap().refuse = false;
+        w.refresh();
+        assert_eq!(settle(&mut w), Connection::Ready);
+        assert!(w.snapshot().unwrap().lighting.is_some());
+    }
+
+    #[test]
+    fn reading_again_keeps_the_old_lighting_until_the_new_arrives() {
         let (host, mut w) = plugged_in();
         settle(&mut w);
-        let mut trial = SimTransport::new();
-        crate::device::read_section(&mut trial, protocol::Section::DeviceInfo).unwrap();
-        for i in 0..4 {
-            crate::device::read_layer(&mut trial, i).unwrap();
-        }
-        assert_eq!(host.0.lock().unwrap().packets as usize, trial.sent.len());
+        let mut lighting = [1; 64];
+        lighting[14..16].copy_from_slice(&[0xAA, 0x55]);
+        host.0.lock().unwrap().lighting = Some(lighting);
+        w.refresh();
+        w.tick();
+        w.tick();
+        let effect = |w: &Worker<FakeHost>| w.snapshot().unwrap().lighting.as_ref().unwrap()[0];
+        assert_eq!(effect(&w), 4);
+        w.tick();
+        assert_eq!(effect(&w), 1);
+    }
+
+    #[test]
+    fn a_save_shows_the_new_lighting() {
+        let (_, mut w) = plugged_in();
+        w.tick();
+        w.tick();
+        // Even before the late read.
+        assert_eq!(save(&mut w, &[KeyEdit { layer: crate::apply::LIGHTING, position: 0, code: 6 }]).0, Ok(()));
+        assert_eq!(w.snapshot().unwrap().lighting.as_ref().unwrap()[0], 6);
+        assert_eq!(w.tick(), None);
     }
 
     #[test]
@@ -492,7 +606,7 @@ mod tests {
         host.0.lock().unwrap().revision = Some(0x0126);
         settle(&mut w);
         assert!(save(&mut w, &[VOLUME]).0.unwrap_err().contains("not supported"));
-        assert_eq!(host.0.lock().unwrap().opens, 1);
+        assert_eq!(host.0.lock().unwrap().opens, 2);
     }
 
     #[test]
@@ -502,7 +616,7 @@ mod tests {
         settle(&mut w);
         host.0.lock().unwrap().vendor_app = true;
         assert!(save(&mut w, &[VOLUME]).0.unwrap_err().contains("Close QK Config"));
-        assert_eq!(host.0.lock().unwrap().opens, 1);
+        assert_eq!(host.0.lock().unwrap().opens, 2);
     }
 
     #[test]

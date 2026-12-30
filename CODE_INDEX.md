@@ -75,7 +75,8 @@ Transactions with the keyboard.
 |--------|---------|
 | `apply` | Back up, change only the edited positions, write, verify |
 | `ApplyError` | Its text is what the user reads |
-| `read_layers` | Layers in effect; one an unfinished save may have damaged shows its keys from before |
+| `LIGHTING`, `SETTINGS` | Layer numbers 4 and 5 in edits and saves |
+| `effective`, `in_effect` | Stored bytes as the keyboard uses them; what an unfinished save may have damaged shows its bytes from before |
 | `Unfinished`, `unfinished`, `forget_unfinished` | The record of a save that did not finish, kept until each layer is verified |
 
 ## src-tauri/src/worker.rs
@@ -90,6 +91,7 @@ The only owner of the keyboard. Runs on its own thread.
 | `Worker::apply` | Save edits, report progress, update the snapshot |
 | `Request`, `Worker::run` | Poll loop that serves read and save requests |
 | `read_all` | `read_keys` turned into a `Snapshot` with effective layers |
+| `Worker::read_late` | Lighting and settings, read just after the keys are shown |
 
 ## src-tauri/src/lib.rs
 Tauri setup, the commands, and the `state` event.

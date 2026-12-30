@@ -7,7 +7,9 @@ export type Connection =
   | { state: "failed"; message: string };
 
 export interface KeyEdit {
+  /** 0 to 3 are key layers, 4 is the lighting, 5 the settings. */
   layer: number;
+  /** Key position, or byte in the lighting or settings. */
   position: number;
   code: number;
 }
@@ -24,6 +26,9 @@ export interface Snapshot {
   /** Codes in effect: 4 layers of 192 positions. */
   layers: number[][];
   programmed: boolean[];
+  /** 64 bytes each. Null until read, just after the keys. */
+  lighting: number[] | null;
+  settings: number[] | null;
 }
 
 export interface AppState {
@@ -46,6 +51,7 @@ export const refresh = () => invoke<void>("refresh");
 export const applyKeys = (edits: KeyEdit[]) => invoke<void>("apply_keys", { edits });
 export const getFactory = () => invoke<number[][]>("get_factory");
 export const listBackups = () => invoke<BackupInfo[]>("list_backups");
+/** Four key layers, then lighting and settings. */
 export const loadBackup = (file: string) => invoke<number[][]>("load_backup", { file });
 /** The changes a save did not finish. Until the next save, the keys from before are shown as saved. */
 export const getUnfinished = () => invoke<KeyEdit[] | null>("get_unfinished");

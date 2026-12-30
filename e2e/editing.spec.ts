@@ -78,7 +78,7 @@ test("pressing Apply twice sends once, and edits during a save survive", async (
   await button(page, "Apply").dblclick();
   await expect(button(page, "Apply")).toBeDisabled();
   await push(page, { connection: { state: "applying", done: 0, total: 1 }, snapshot });
-  await expect(page.getByText("Saving layer 1 of 1")).toBeVisible();
+  await expect(page.getByText("Saving 1 of 1")).toBeVisible();
   await assign(page, "F2, F2", "mute", "Mute");
   await finish(page);
   await expect(page.getByText("Saved to the keyboard")).toBeVisible();

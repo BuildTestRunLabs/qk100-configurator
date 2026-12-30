@@ -4,11 +4,19 @@ import { expect, type Page } from "@playwright/test";
 const data = (name: string) => JSON.parse(readFileSync(`src-tauri/data/${name}.json`, "utf8"));
 const layers: number[][] = data("factory-keymap").layers;
 
+const bytes = (values: Record<number, number>) => Array.from({ length: 64 }, (_, i) => values[i] ?? 0);
+/** Bright, red, brightness 1, speed 3. */
+export const lighting = bytes({ 0: 4, 1: 255, 9: 1, 10: 3, 14: 0xaa, 15: 0x55 });
+/** Sleep after 5 minutes. */
+export const settings = bytes({ 6: 2, 7: 7, 8: 2, 62: 0xaa, 63: 0x55 });
+
 export const snapshot = {
   revision: 0x0127,
   writable: true,
   layers,
   programmed: [false, false, false, false],
+  lighting,
+  settings,
 };
 export const ready = { connection: { state: "ready" }, snapshot };
 
@@ -29,7 +37,7 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
       let next = 1;
       const store = (edits: any[]) => {
         const s = structuredClone(w.current);
-        for (const e of edits) s.snapshot.layers[e.layer][e.position] = e.code;
+        for (const e of edits) [...s.snapshot.layers, s.snapshot.lighting, s.snapshot.settings][e.layer][e.position] = e.code;
         s.connection = { state: "ready" };
         w.push(s);
       };

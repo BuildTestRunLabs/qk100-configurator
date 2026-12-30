@@ -111,7 +111,7 @@
       case "reading":
         return "Reading the keyboard...";
       case "applying":
-        return `Saving layer ${Math.min(connection.done + 1, connection.total)} of ${connection.total}`;
+        return `Saving ${Math.min(connection.done + 1, connection.total)} of ${connection.total}`;
       case "failed":
         return connection.message;
       case "ready":

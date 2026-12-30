@@ -84,18 +84,17 @@ fn list_backups(shared: State<Shared>) -> Vec<BackupInfo> {
     backup::list(&shared.dir.join(BACKUPS))
 }
 
-/// The codes in effect when the backup was made.
+/// What was in effect when the backup was made: four layers, lighting, settings.
 #[tauri::command(async)]
-fn load_backup(shared: State<Shared>, file: String) -> Result<[Vec<u8>; 4], String> {
+fn load_backup(shared: State<Shared>, file: String) -> Result<[Vec<u8>; 6], String> {
     let saved = backup::load_named(&shared.dir.join(BACKUPS), &file)
         .map_err(|_| "This backup cannot be read.")?;
     if saved.revision != SUPPORTED_REVISION {
         return Err("This backup is from other firmware.".into());
     }
-    Ok(std::array::from_fn(|i| {
-        let layer = keymap::Layer::from_bytes(&saved.layers[i]).expect("load checks sizes");
-        layer.effective(i).0.to_vec()
-    }))
+    let [a, b, c, d] = saved.layers;
+    let stored = [a, b, c, d, saved.lighting, saved.settings];
+    Ok(std::array::from_fn(|i| apply::effective(i as u8, &stored[i]).expect("load checks sizes")))
 }
 
 #[tauri::command(async)]
@@ -183,12 +182,16 @@ mod tests {
             writable: true,
             layers: std::array::from_fn(|i| vec![i as u8]),
             programmed: [false, true, false, false],
+            lighting: None,
+            settings: None,
         };
+        let later = Snapshot { lighting: Some(vec![4]), settings: Some(vec![5]), ..snapshot.clone() };
         let states = [
             AppState { connection: Connection::Disconnected, snapshot: None },
             AppState { connection: Connection::VendorAppRunning, snapshot: None },
             AppState { connection: Connection::Reading, snapshot: None },
             AppState { connection: Connection::Ready, snapshot: Some(snapshot) },
+            AppState { connection: Connection::Ready, snapshot: Some(later) },
             AppState { connection: Connection::Applying { done: 1, total: 2 }, snapshot: None },
             AppState { connection: Connection::Failed { message: "Why.".into() }, snapshot: None },
         ];
