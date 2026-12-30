@@ -195,12 +195,24 @@ fn set_preferences(shared: State<Shared>, preferences: Preferences) -> Result<()
     ask(&shared, |reply| Request::Preferences { preferences, reply })
 }
 
+/// File Explorer by its full path. By name alone, a file next to this app would be started first.
+fn explorer() -> std::path::PathBuf {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
+
+    let mut buffer = [0u16; 260];
+    // SAFETY: the buffer is writable and its length is given.
+    let length = unsafe { GetSystemWindowsDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    let windows = std::ffi::OsString::from_wide(&buffer[..length.min(buffer.len())]);
+    std::path::Path::new(&windows).join("explorer.exe")
+}
+
 /// Shows the backups in File Explorer.
 #[tauri::command(async)]
 fn open_backups(shared: State<Shared>) -> Result<(), String> {
     let dir = shared.dir.join(BACKUPS);
     std::fs::create_dir_all(&dir)
-        .and_then(|()| std::process::Command::new("explorer.exe").arg(&dir).spawn())
+        .and_then(|()| std::process::Command::new(explorer()).arg(&dir).spawn())
         .map(drop)
         .map_err(|e| format!("The backup folder could not be opened: {e}"))
 }
@@ -320,6 +332,12 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explorer_is_started_from_the_windows_folder() {
+        assert!(explorer().is_absolute(), "{:?}", explorer());
+        assert!(explorer().is_file(), "{:?}", explorer());
+    }
 
     /// The TypeScript file holds this JSON, and `npm run check` checks it against the UI's types.
     #[test]
