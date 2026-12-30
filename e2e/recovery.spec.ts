@@ -117,7 +117,7 @@ test("changes made by another program do not become unsaved changes", async ({ p
 test("removing the media switch warns that layer 2 may be on", async ({ page }) => {
   await start(page);
   await button(page, "Media keys").click();
-  await page.getByRole("button", { name: "Fn + Esc switches F7 to F12" }).click();
+  await page.getByRole("radio", { name: "Fn + Esc switch" }).check();
   await button(page, "Apply").click();
   await expect(page.getByText("Saved to the keyboard")).toBeVisible();
   await button(page, "Restore").click();

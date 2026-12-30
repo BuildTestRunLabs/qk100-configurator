@@ -160,19 +160,37 @@ test("Same as below is offered on layers 1 to 3 only", async ({ page }) => {
   await expect(key(page, "F1, Same as below, changed")).toBeVisible();
 });
 
-test("both media presets fill the draft and are one undo step each", async ({ page }) => {
+test("the media options show what is in use and replace each other", async ({ page }) => {
   await start(page);
   await button(page, "Media keys").click();
-  await page.getByRole("button", { name: "Fn + F7 to F12" }).click();
+  const option = (name: string) => page.getByRole("radio", { name });
+  const [off, hold, toggle] = [option("No media keys"), option("Hold Fn"), option("Fn + Esc switch")];
+  const card = (radio: typeof off) => page.locator("label", { has: radio });
+  await expect(off).toBeChecked();
+  await expect(card(off)).toContainText("On the keyboard now");
+
+  await hold.check();
+  await expect(card(hold)).toContainText("Not applied yet");
+  await expect(card(off)).toContainText("On the keyboard now");
   await expect(key(page, "F12, Vol+ (volume up), changed")).toBeVisible();
   await expect(page.getByText("6 unsaved changes")).toBeVisible();
   await button(page, "Undo").click();
-  await expect(page.getByText("No unsaved changes")).toBeVisible();
-  await page.getByRole("button", { name: "Fn + Esc switches F7 to F12" }).click();
+  await expect(off).toBeChecked();
+
+  await toggle.check();
   await expect(key(page, "Esc, TG(2) (layer 2 on or off), changed")).toBeVisible();
   await button(page, "Apply").click();
-  await expect(page.getByText("Saved to the keyboard")).toBeVisible();
+  await expect(card(toggle)).toContainText("On the keyboard now");
+  await expect(page.getByText("Not applied yet")).toBeHidden();
   expect((await saves(page))[0]).toContainEqual({ layer: 2, position: 13, code: 0xb9 });
+
+  await hold.check();
+  await expect(card(hold)).toContainText("Not applied yet");
+  await button(page, "Apply").click();
+  await expect(card(hold)).toContainText("On the keyboard now");
+  await expect(key(page, "Esc, Esc")).toBeVisible();
+  await expect(page.getByText("No unsaved changes")).toBeVisible();
+  expect(await saves(page)).toHaveLength(2);
 });
 
 test("a pop-up closes with Esc while the keyboard is not answering", async ({ page }) => {
@@ -235,6 +253,7 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(page.getByRole("alert")).toBeVisible();
     await check();
     await button(page, "Media keys").click();
+    await page.getByRole("radio", { name: "Hold Fn" }).check();
     await check();
   });
 }

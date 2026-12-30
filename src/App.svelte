@@ -17,13 +17,26 @@
   import ChangeBar from "./lib/ChangeBar.svelte";
   import Confirm from "./lib/Confirm.svelte";
   import * as draft from "./lib/draft";
-  import { closeAction, fillFrom, mediaOnFn, mediaSwitch, needsConfirm, warnings } from "./lib/guards";
+  import { closeAction, fillFrom, mediaKeys, mediaMode, needsConfirm, warnings, type MediaMode } from "./lib/guards";
   import { label } from "./lib/keycodes";
   import KeyMap from "./lib/KeyMap.svelte";
   import KeyPicker from "./lib/KeyPicker.svelte";
   import KeyTest from "./lib/KeyTest.svelte";
 
   const sections = ["Keys", "Lighting", "Macros", "Screen", "Settings"];
+  const mediaOptions: { mode: MediaMode; name: string; about: string }[] = [
+    { mode: "off", name: "No media keys", about: "F7 to F12 are normal, with and without Fn." },
+    {
+      mode: "fn",
+      name: "Hold Fn",
+      about: "Fn with F7 to F12: previous, play, next, mute, volume down, volume up.",
+    },
+    {
+      mode: "switch",
+      name: "Fn + Esc switch",
+      about: "Fn + Esc turns F7 to F12 into media keys, and back again. Replaces what is on layer 2.",
+    },
+  ];
   const layerNames = ["0 Base", "1 Fn", "2", "3"];
 
   let app = $state.raw<AppState>({ connection: { state: "disconnected" }, snapshot: null });
@@ -146,8 +159,8 @@
     if (panel === "test") layer = 0;
   }
 
-  function preset(list: KeyEdit[]) {
-    change(list);
+  function chooseMedia(mode: MediaMode) {
+    change(mediaKeys(mode, layers!, factory));
     layer = 1;
   }
 
@@ -269,16 +282,19 @@
         />
       </div>
       {#if panel === "media"}
-        <section class="cards" aria-label="Media keys">
-          <button onclick={() => preset(mediaOnFn())}>
-            <strong>Fn + F7 to F12</strong>
-            <span>Hold Fn and press F7 to F12 for previous, play, next, mute, volume down and volume up.</span>
-          </button>
-          <button onclick={() => preset(mediaSwitch(saved))}>
-            <strong>Fn + Esc switches F7 to F12</strong>
-            <span>Fn + Esc turns F7 to F12 into media keys, and back again. Uses layer 2 and replaces what is on it.</span>
-          </button>
-        </section>
+        <fieldset class="cards">
+          <legend class="hidden">Media keys</legend>
+          {#each mediaOptions as { mode, name, about }}
+            {const chosen = $derived(mediaMode(layers) === mode)}
+            {const current = $derived(mediaMode(saved) === mode)}
+            <label class={["card", { chosen }]}>
+              <input type="radio" name="media" checked={chosen} disabled={!factory.length} onchange={() => chooseMedia(mode)} aria-label={name} />
+              <strong>{name}</strong>
+              <span>{about}</span>
+              {#if current}<em>On the keyboard now</em>{:else if chosen}<em>Not applied yet</em>{/if}
+            </label>
+          {/each}
+        </fieldset>
       {:else if panel === "restore"}
         <Backups {saving} onfactory={() => restore(fillFrom(factory))} onbackup={restoreBackup} />
       {:else if panel === "test"}
@@ -510,15 +526,35 @@
   }
   .cards {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, 1fr);
+    align-items: stretch;
     gap: 12px;
   }
-  .cards button {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 14px 18px;
-    text-align: left;
+  .card {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-content: start;
+    gap: 4px 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    cursor: pointer;
+  }
+  .card.chosen {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .card input {
+    accent-color: var(--accent);
+  }
+  .card span,
+  .card em {
+    grid-column: 2;
+  }
+  .card em {
+    font-style: normal;
+    font-weight: 600;
   }
   .message {
     display: flex;

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import type { KeyEdit } from "./api";
-import { closeAction, fillFrom, mediaOnFn, mediaSwitch, needsConfirm, resolve, warnings } from "./guards";
+import { closeAction, fillFrom, mediaKeys, mediaMode, needsConfirm, resolve, warnings } from "./guards";
 import { codeFromKey, groups, label } from "./keycodes";
 
 const read = (name: string) => JSON.parse(readFileSync(`src-tauri/data/${name}.json`, "utf8"));
@@ -46,14 +46,14 @@ test("warns when a toggle hides itself", () => {
 });
 
 test("media on Fn fills F7 to F12", () => {
-  const layers = withEdits(mediaOnFn());
+  const layers = withEdits(mediaKeys("fn", factory(), factory()));
   const row = ["F7", "F8", "F9", "F10", "F11", "F12"].map((k) => resolve(layers, [0, 1], at(k)));
   expect(row).toEqual([0xb1, 0xb3, 0xb0, 0xb5, 0xba, 0xb9]);
   expect(warnings(layers)).toEqual([]);
 });
 
 test("the media switch works both ways and changes nothing else", () => {
-  const layers = withEdits(mediaSwitch(factory()));
+  const layers = withEdits(mediaKeys("switch", factory(), factory()));
   expect(warnings(layers)).toEqual([]);
   expect(resolve(layers, [0, 1], at("Esc"))).toBe(0xec);
   expect(resolve(layers, [0, 1, 2], at("Esc"))).toBe(0xec);
@@ -106,14 +106,41 @@ test("closing waits for a save, then asks about unsaved changes", () => {
 });
 
 test("warns when changes remove the way out of a layer that may be on", () => {
-  const before = withEdits(mediaSwitch(factory()));
+  const before = withEdits(mediaKeys("switch", factory(), factory()));
   expect(warnings(factory(), before)).toEqual(["If layer 2 is on now, turn it off before you apply. Nothing will turn it off afterwards."]);
   expect(warnings(before, before)).toEqual([]);
   expect(warnings(withEdits([e(0, "F1", 0xb5)], before), before)).toEqual([]);
 });
 
 test("warns about a layer switched on from a layer that is itself switched on", () => {
-  const layers = withEdits(mediaSwitch(factory()));
+  const layers = withEdits(mediaKeys("switch", factory(), factory()));
   layers[2][at("F1")] = 0xed;
   expect(warnings(layers)).toEqual(["Nothing turns layers 2 and 3 off again."]);
+});
+
+test("each media option replaces the others completely", () => {
+  const modes = ["off", "fn", "switch"] as const;
+  for (const from of modes) {
+    for (const to of modes) {
+      const before = withEdits(mediaKeys(from, factory(), factory()));
+      expect(mediaMode(before)).toBe(from);
+      const after = withEdits(mediaKeys(to, before, factory()), structuredClone(before));
+      expect([from, to, mediaMode(after)]).toEqual([from, to, to]);
+      expect(resolve(after, [0, 1], at("F12"))).toBe(to === "fn" ? 0xb9 : 0x45);
+      expect(resolve(after, [0, 1], at("Esc"))).toBe(to === "switch" ? 0xec : factory()[1][at("Esc")]);
+      expect(warnings(after, before)).toEqual([]);
+    }
+  }
+});
+
+test("removing the switch is safe while it is on", () => {
+  const before = withEdits(mediaKeys("switch", factory(), factory()));
+  const after = withEdits(mediaKeys("fn", before, factory()), structuredClone(before));
+  for (const k of keys) expect(resolve(after, [0, 2], k.position)).toBe(resolve(after, [0], k.position));
+});
+
+test("a media option leaves other changed keys alone", () => {
+  const before = withEdits([e(1, "F12", 0xb9), e(1, "Q", 0x05), e(0, "F1", 0xb5)]);
+  const after = withEdits(mediaKeys("off", before, factory()), structuredClone(before));
+  expect(after).toEqual(before);
 });

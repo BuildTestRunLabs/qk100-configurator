@@ -108,7 +108,8 @@ Tauri setup, the commands, and the `state` event.
 | `resolve` | The code a key sends while given layers are on |
 | `closeAction` | What the close button does: close, ask or wait |
 | `warnings`, `needsConfirm` | Ways the user could get stuck; functions that ask first |
-| `mediaOnFn`, `mediaSwitch`, `fillFrom` | Presets, and edits from a whole set of layers |
+| `mediaMode`, `mediaKeys` | Which media option is set; edits that choose one and remove the others |
+| `fillFrom` | Edits from a whole set of layers |
 
 ## src/lib/api.ts
 Types shared with Rust (checked by `state.fixture.ts`), one function per command, and `watchState` (current state, then every change).

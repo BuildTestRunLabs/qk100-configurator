@@ -44,7 +44,13 @@ export function warnings(layers: number[][], saved = layers): string[] {
   if (missing.length) found.push(`No key types ${missing.map(name).join(", ")}.`);
   if (!has(layers, [0], HOLD + 1)) found.push("No key opens the Fn layer.");
 
-  const stuck = (set: number) => !switchable(layers, set).has(0);
+  // Layers that change no key, also with a layer key held, can stay on without harm.
+  const matters = (set: number) =>
+    [[0], [0, 1], [0, 2], [0, 3]].some((on) => {
+      const both = [...new Set([...on, ...members(set)])];
+      return Array.from({ length: POSITIONS }, (_, p) => p).some((p) => resolve(layers, both, p) !== resolve(layers, on, p));
+    });
+  const stuck = (set: number) => matters(set) && !switchable(layers, set).has(0);
   /** Without sets that only add layers to another stuck set. */
   const smallest = (sets: number[]) => sets.filter((s) => !sets.some((t) => t !== s && (s & t) === t));
   const names = (set: number) => (members(set).length > 1 ? "layers " : "layer ") + members(set).join(" and ");
@@ -68,17 +74,32 @@ export const needsConfirm = (code: number) => code === 0xf0 || (code >= 0xf4 && 
 const mediaRow = (layer: number): KeyEdit[] =>
   [0xb1, 0xb3, 0xb0, 0xb5, 0xba, 0xb9].map((code, i) => ({ layer, position: 8 + i, code }));
 
-export const mediaOnFn = () => mediaRow(1);
+const ESC = 1;
+const hasRow = (layers: number[][], layer: number) => mediaRow(layer).every((e) => layers[layer][e.position] === e.code);
 
-/** Fn + Esc switches layer 2, which holds only the media row. */
-export function mediaSwitch(layers: number[][]): KeyEdit[] {
-  const clear = used(layers[2]).map((position) => ({ layer: 2, position, code: SAME_AS_BELOW }));
-  const row = mediaRow(2);
-  return [
-    { layer: 1, position: 1, code: TOGGLE + 2 },
-    ...clear.filter((c) => !row.some((r) => r.position === c.position)),
-    ...row,
-  ];
+/** Where the media keys are: nowhere, under Fn, or on layer 2 with Fn + Esc as its switch. */
+export type MediaMode = "off" | "fn" | "switch";
+
+export const mediaMode = (layers: number[][]): MediaMode =>
+  layers[1][ESC] === TOGGLE + 2 && hasRow(layers, 2) ? "switch" : hasRow(layers, 1) ? "fn" : "off";
+
+/** Edits that choose one option and take the others away. */
+export function mediaKeys(mode: MediaMode, layers: number[][], factory: number[][]): KeyEdit[] {
+  const edits: KeyEdit[] = [];
+  const back = (layer: number, position: number) => edits.push({ layer, position, code: factory[layer][position] });
+  if (mode !== "fn" && hasRow(layers, 1)) for (const e of mediaRow(1)) back(1, e.position);
+  if (mode !== "switch" && mediaMode(layers) === "switch") {
+    back(1, ESC);
+    // Not the factory keys: they would cover Fn if layer 2 is still on.
+    for (const e of mediaRow(2)) edits.push({ ...e, code: SAME_AS_BELOW });
+  }
+  if (mode === "fn") edits.push(...mediaRow(1));
+  if (mode === "switch") {
+    edits.push({ layer: 1, position: ESC, code: TOGGLE + 2 });
+    for (const position of used(layers[2])) edits.push({ layer: 2, position, code: SAME_AS_BELOW });
+    edits.push(...mediaRow(2));
+  }
+  return edits;
 }
 
 /** Edits that set every used key to these codes. */
