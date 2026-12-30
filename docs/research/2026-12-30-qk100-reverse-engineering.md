@@ -123,3 +123,24 @@ Reported by the user: it opens, never closes, and cannot be closed until the who
 - `E5` to `E8` hold layers 0 to 3, `EA` to `ED` flip them. Each layer is one bit (`27DA`). Releasing `E5` clears layer 0 itself, which would leave most keys dead. [O]
 - Media codes index a table of standard media functions at `10ED2`: `B0` next, `B1` previous, `B2` stop, `B3` play/pause, `B5` mute, `B6` fast forward, `B7` rewind, `B9` volume up, `BA` volume down, `C7` calculator, `CE` and `CF` screen brightness. [O]
 - `FB` flips a stored mode in which the left Win and Alt keys are swapped (`244C`, `27DA`): the Windows or Mac layout. From the factory it is Fn and the backtick key. [O]
+
+## Lighting, settings and clock in detail
+
+Found on 2026-12-30 while planning the lighting stage. Corrects design sections 5.3 and 5.5.
+
+| Topic | Finding | Tag |
+|---|---|---|
+| Effect order | 1 to 6 follow QK Config's list: Wave (`53AA`), Breathe (`51A6`), Cycle (`5248`), Bright (`5290`), Extension (`530A`), Off (`517C`). The code of 2, 4 and 6 fits its name | I |
+| Lighting byte 8 | 1 = many colours, 0 = the colour in bytes 1 to 3. Which effects follow it needs a look | O |
+| Lighting byte 11, direction | Copied to memory (`3460`). No code that reads it was found | I |
+| Brightness and speed | The keyboard's own keys stay within 1 to 5 | O |
+| Settings byte 6, sleep | 0, 1, 2, 3 count down from 600, 1200, 3000, 6000. Any other value becomes 1 (`3C3C`). QK Config's texts are 1, 2, 5 and 10 min, which fits ten counts a second | O, minutes I |
+| "No sleep" | QK Config has the text. This firmware has no such value | O |
+| Settings byte 8, key response | Stored and loaded. No code that reads it was found | I |
+| Settings bytes 9 and 10 | Time format and date order. Which value means which needs a look | I |
+| Accepting op `13` or `17` | Erases the section at once, before any data (`3772`). Op `11` does not | O |
+| Lights changed with the keyboard's own keys | Kept at `8000`, which no read op returns. Op `12` returns what a PC last wrote | O |
+| Clock packet | Byte 2 = `5A` sets the time from bytes 3 to 8 and the weekday from byte 10. Byte 0 = `5A` also changes a screen selection, so leave it 0 (`327C`) | O |
+| After a clock packet | The screen page is reset and redrawn. An animation may stop showing | I |
+
+The keyboard as read: effect 4, colour `FF0000`, one colour, brightness 1, speed 3; sleep 2, byte 7 = 7, byte 8 = 2, bytes 9 and 10 = 0.
