@@ -180,3 +180,6 @@ Builds the release files into `target/release-files`: the app, the installer and
 
 ## scripts/licences.mjs
 Writes `THIRD-PARTY-LICENSES.txt` from the packages linked into the app, and stops if one has no licence text. `scripts/licences/` holds the texts that packages leave out.
+
+## src-tauri/windows/hooks.nsh
+Adds to the installer: it asks to exit the app if a copy runs from any folder. Tauri only checks the folder it installs to.

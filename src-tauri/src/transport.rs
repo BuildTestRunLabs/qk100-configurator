@@ -123,6 +123,7 @@ impl Drop for Claim {
 
 /// None if this app or the probe tool already holds the keyboard.
 pub fn claim() -> Option<Claim> {
+    // The installer looks for this name too: windows/hooks.nsh.
     claim_named("qk100-configurator")
 }
 
