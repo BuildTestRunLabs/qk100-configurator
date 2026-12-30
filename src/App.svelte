@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fade } from "svelte/transition";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import {
     applyKeys,
@@ -72,6 +73,13 @@
     if (action === "ask") return askToClose();
     closing = true;
     message = { text: "Closing once the save is finished", failed: false };
+  });
+
+  // Good news needs no click. Failures, and the wait before closing, stay.
+  $effect(() => {
+    if (!message || message.failed || closing) return;
+    const timer = setTimeout(() => (message = null), 3500);
+    return () => clearTimeout(timer);
   });
 
   function askToClose(reason?: string) {
@@ -336,9 +344,9 @@
       </div>
     {/if}
     {#if message}
-      <p class={["message", { failed: message.failed }]} role={message.failed ? "alert" : "status"}>
+      <p class={["message", { failed: message.failed }]} role={message.failed ? "alert" : "status"} out:fade={{ duration: 300 }}>
         <span>{message.text}</span>
-        <button onclick={() => (message = null)}>Dismiss</button>
+        {#if message.failed}<button onclick={() => (message = null)}>Dismiss</button>{/if}
       </p>
     {/if}
   </div>

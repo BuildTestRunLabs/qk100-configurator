@@ -144,3 +144,11 @@ test("a media option leaves other changed keys alone", () => {
   const after = withEdits(mediaKeys("off", before, factory()), structuredClone(before));
   expect(after).toEqual(before);
 });
+
+test("warns when an empty layer that may still be on gets keys that cover Fn", () => {
+  const on = withEdits(mediaKeys("switch", factory(), factory()));
+  const removed = withEdits(mediaKeys("fn", on, factory()), structuredClone(on));
+  expect(warnings(factory(), removed)).toEqual(["If layer 2 is on now, turn it off before you apply. Nothing will turn it off afterwards."]);
+  // A keyboard that never had a switch gets no such warning.
+  expect(warnings(withEdits([e(2, "F1", 0xb5)]), factory())).toEqual([]);
+});

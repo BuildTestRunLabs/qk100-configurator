@@ -36,6 +36,15 @@ function switchable(layers: number[][], from: number): Set<number> {
 }
 const members = (set: number) => [1, 2, 3].filter((n) => set & (1 << n));
 
+/** True if these switched-on layers change some key, also with a layer key held, and cannot be switched off. */
+function isStuck(layers: number[][], set: number): boolean {
+  const matters = [[0], [0, 1], [0, 2], [0, 3]].some((on) => {
+    const both = [...new Set([...on, ...members(set)])];
+    return Array.from({ length: POSITIONS }, (_, p) => p).some((p) => resolve(layers, both, p) !== resolve(layers, on, p));
+  });
+  return matters && !switchable(layers, set).has(0);
+}
+
 /** Reasons these layers could leave the user stuck. Empty when safe. `saved` is what the keyboard holds now. */
 export function warnings(layers: number[][], saved = layers): string[] {
   const found: string[] = [];
@@ -44,20 +53,14 @@ export function warnings(layers: number[][], saved = layers): string[] {
   if (missing.length) found.push(`No key types ${missing.map(name).join(", ")}.`);
   if (!has(layers, [0], HOLD + 1)) found.push("No key opens the Fn layer.");
 
-  // Layers that change no key, also with a layer key held, can stay on without harm.
-  const matters = (set: number) =>
-    [[0], [0, 1], [0, 2], [0, 3]].some((on) => {
-      const both = [...new Set([...on, ...members(set)])];
-      return Array.from({ length: POSITIONS }, (_, p) => p).some((p) => resolve(layers, both, p) !== resolve(layers, on, p));
-    });
-  const stuck = (set: number) => matters(set) && !switchable(layers, set).has(0);
   /** Without sets that only add layers to another stuck set. */
   const smallest = (sets: number[]) => sets.filter((s) => !sets.some((t) => t !== s && (s & t) === t));
   const names = (set: number) => (members(set).length > 1 ? "layers " : "layer ") + members(set).join(" and ");
-  const after = [...switchable(layers, 0)].filter(stuck);
+  const after = [...switchable(layers, 0)].filter((set) => isStuck(layers, set));
   for (const set of smallest(after)) found.push(`Nothing turns ${names(set)} off again.`);
-  // The app cannot see which layers are on now.
-  const now = [...switchable(saved, 0)].filter((s) => stuck(s) && !after.includes(s));
+  // The app cannot see which layers are on now. A layer without effect may have been left on too.
+  const maybeOn = new Set([...switchable(saved, 0), ...[2, 4, 8].filter((set) => !isStuck(saved, set))]);
+  const now = [...maybeOn].filter((set) => isStuck(layers, set) && !after.includes(set));
   for (const set of smallest(now)) {
     const it = members(set).length > 1 ? "them" : "it";
     const are = members(set).length > 1 ? "are" : "is";

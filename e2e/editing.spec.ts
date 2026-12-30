@@ -30,6 +30,22 @@ test("apply sends only the changes and clears them", async ({ page }) => {
   expect(await saves(page)).toEqual([[{ layer: 1, position: 12, code: 0xba }, { layer: 1, position: 13, code: 0xb9 }]]);
 });
 
+test("the saved message goes away by itself, a failure stays", async ({ page }) => {
+  await start(page);
+  await assign(page, "F1, F1", "mute", "Mute");
+  await button(page, "Apply").click();
+  await expect(page.getByText("Saved to the keyboard")).toBeVisible();
+  await expect(button(page, "Dismiss")).toBeHidden();
+  await expect(page.getByText("Saved to the keyboard")).toHaveCount(0, { timeout: 6000 });
+  await assign(page, "F2, F2", "mute", "Mute");
+  await setSave(page, "fail");
+  await button(page, "Apply").click();
+  await page.waitForTimeout(5000);
+  await expect(page.getByRole("alert")).toContainText("Layer 1 was not saved correctly.");
+  await button(page, "Dismiss").click();
+  await expect(page.getByRole("alert")).toBeHidden();
+});
+
 test("a failed apply keeps the edits and shows the reason", async ({ page }) => {
   await start(page);
   await assign(page, "F1, F1", "mute", "Mute");
