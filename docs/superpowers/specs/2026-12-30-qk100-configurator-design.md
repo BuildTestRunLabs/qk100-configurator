@@ -106,9 +106,12 @@ A UI test must cover each rule, including pressing Esc on every pop-up while the
 - Risky functions are labelled and need a confirmation when assigned: `Reset` (F8) and the connection keys (`Mode`, `BT1` to `BT3`, `2.4G`).
 - **Lockout guard.** Apply warns if the draft leaves no way to type any letter, Enter, Esc or Backspace, or no key that reaches the Fn layer. The mouse can always operate the whole app, including "Restore default keys".
 
-### Lighting
+### Light bar
 
-- Six effects: Wave, Breathe, Cycle, Bright, Extension and Off, with colour, random colour, brightness 0 to 5, speed 0 to 5, and direction where the effect has one.
+- The board has six lights in the bar above the screen and none under the keys.
+- Six effects: Wave, Breathe, Cycle, Bright, Scan cycle (QK Config: Extension) and Off. Brightness and speed 1 to 5. One colour or many for Wave and Breathe, one colour for Bright, their own colours for the others.
+- The white Caps Lock and Num Lock lights are drawn by the firmware over the bar. Their colour cannot be changed.
+- No direction control: the firmware does not appear to use the value.
 
 ### Macros
 
@@ -125,8 +128,8 @@ A UI test must cover each rule, including pressing Esc on every pop-up while the
 
 ### Settings
 
-- Sleep time, key response level, clock sync, 12/24-hour, date order.
-- Clock sync runs on connect and hourly while the app is open. It must not change the sleep or response settings (see 5.5).
+- Sleep after 1, 2, 5 or 10 minutes, clock, 12/24-hour, date order. No key response level: the firmware does not appear to use the value.
+- Clock sync is off at first. When on, it runs on connect and hourly while the app is open. It must not change the sleep or response settings (see 5.5).
 - Import from QK Config, export and import a profile file, restore defaults.
 
 ## 5. Keyboard protocol
@@ -168,14 +171,14 @@ Measured on hardware: a reply must repeat the command's first three bytes, and t
 | `12` | Read lighting effect | 1 packet, same layout as `13` | A, layout B |
 | `14` | Read macros | Up to 48 packets, same layout as `15` | A, layout B |
 | `16` | Read settings | 1 packet, same layout as `17` | A, layout B |
-| `13` | Lighting effect | 1 packet: 0 = effect, 1 to 3 = RGB, 8 = colour type, 9 = brightness, 10 = speed, 11 = direction, 14 and 15 = `AA 55`. Brightness and speed are table indexes: use 0 to 5 | A |
+| `13` | Lighting effect | 1 packet: 0 = effect, 1 to 3 = RGB, 8 = colour type, 9 = brightness, 10 = speed, 11 = direction, 14 and 15 = `AA 55`. Brightness and speed are table indexes: use 1 to 5 | A |
 | `19`, then `15` | Write all macros | See 5.4 | A |
 | `17` | Device settings | See 5.5 | B |
 | `28` | Set clock | 1 packet: `5A, slot, 5A, year-2000, month, day, hour, minute, second, 00, weekday`, `AA 55` at 62 | A |
 | `72` | Upload LCD animation | See 5.6 | A |
 | `20` | Lighting-related live mode | Not used | C |
 
-The QK100 has six effects, 1 to 6. The firmware treats 0 as 6, which blanks the lights. (A) QK Config's names in list order are Wave, Breathe, Cycle, Bright, Extension, Off; "Off" as 6 matches, the other five need a look at the keyboard. (B) The 20 rows in QK Config's database are shared by all models.
+The QK100 has six effects, 1 to 6. The firmware treats 0 as 6, which blanks the lights. (A) QK Config's names in list order are Wave, Breathe, Cycle, Bright, Extension, Off; all six match, seen on the keyboard; this app calls Extension "Scan cycle". (A) The 20 rows in QK Config's database are shared by all models.
 
 The firmware can read back every section the app writes, except LCD animations and the clock. The app reads all of them on connect and verifies each write. Only the LCD tab says "last uploaded from this PC".
 
@@ -205,7 +208,7 @@ QK Config has two writers for op `17`:
 | 9, 10 | not set | 12/24-hour, date order |
 | 12 to 14 | layout flags | not set |
 
-As read, its hourly clock sync overwrites the chosen sleep and response values. This app reads the packet from the keyboard, changes only the wanted bytes, and writes it back. The meaning of byte 7 is unknown (C).
+As read, its hourly clock sync overwrites the chosen sleep and response values. This app reads the packet from the keyboard, changes only the wanted bytes, and writes it back. The meaning of byte 7 is unknown (C). Newer details are in the research notes, "Lighting, settings and clock in detail".
 
 ### 5.6 LCD animation
 

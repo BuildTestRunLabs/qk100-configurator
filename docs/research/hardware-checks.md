@@ -89,3 +89,15 @@ About 1 key read in 30 meets a request answered with `FF` although nothing is un
 - The app used to rest 2.2 s and start over. It now asks again at once, takes the data with or without a reply, and accepts it only if the commit is accepted and the sum fits. Otherwise it rests as before.
 - 140 key reads in a row: 5 refusals, no rests, all identical, 0.73 to 0.75 s each.
 - Write requests are not treated this way. A refused one still rests first.
+
+## Light bar, 2026-12-30, firmware 1.27
+
+Written with `probe light`, each write read back. Watched by the user, Caps Lock off, Num Lock on.
+
+| Check | Result |
+|---|---|
+| Effects 1 to 4 with green set | Wave, Breathe, Cycle, Bright, as named in QK Config |
+| Effect 5 with green set | A rainbow scan. The colour is ignored. Called "Scan cycle" in the app at the user's wish |
+| 20 lighting writes in three rounds | All verified. The user's own lighting was put back each time and read |
+| Where the lights are | Only in the bar above the screen |
+| Which effects show many colours | From the firmware, not reported by the user |
