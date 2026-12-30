@@ -23,7 +23,7 @@
       <input type="radio" name="effect" checked={chosen} onchange={() => set(EFFECT, value)} aria-label={name} />
       <strong>{name}</strong>
       <span>{about}</span>
-      {#if saved[EFFECT] === value}<em>On the keyboard now</em>{:else if chosen}<em>Not applied yet</em>{/if}
+      {#if saved[EFFECT] === value}<em>Last saved from a PC</em>{:else if chosen}<em>Not applied yet</em>{/if}
     </label>
   {/each}
 </fieldset>
@@ -53,7 +53,7 @@
 {/if}
 
 <p class="hint">
-  Shows what was last saved from a PC. Changes made with the keyboard's own keys do not appear here. The white Caps Lock and
+  Changes made with the keyboard's own keys do not appear here, and Apply replaces them. The white Caps Lock and
   Num Lock lights cover their side of the bar and follow its brightness. Their colour is fixed in the keyboard.
 </p>
 

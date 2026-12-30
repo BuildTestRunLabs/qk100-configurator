@@ -43,7 +43,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             if yes != ["--yes"] {
                 return Err("nothing sent. Add --yes to send.".into());
             }
-            set_clock(&mut open()?, &pc_clock).map_err(|e| format!("clock failed: {e:?}"))?;
+            set_clock(&mut open()?, &pc_clock, &vendor_app_running).map_err(|e| format!("clock failed: {e:?}"))?;
             println!("accepted");
             Ok(())
         }

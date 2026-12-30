@@ -36,6 +36,16 @@ test("a backup is listed by local date and time and loads into the draft", async
   expect(await saves(page)).toEqual([]);
 });
 
+test("backups wait until the lighting and settings are read", async ({ page }) => {
+  await start(page, { ...ready, snapshot: { ...snapshot, lighting: null, settings: null } }, { list_backups: backups, load_backup: withKey(0, 2, 0xb5) });
+  await button(page, "Restore").click();
+  await expect(page.getByText("Backups of keys, lights and settings")).toBeVisible();
+  const backup = page.getByRole("group", { name: "Backups" }).getByRole("button");
+  await expect(backup).toBeDisabled();
+  await push(page, ready);
+  await expect(backup).toBeEnabled();
+});
+
 test("restoring what the keyboard already holds says so", async ({ page }) => {
   await start(page);
   await button(page, "Restore").click();

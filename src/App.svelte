@@ -322,7 +322,13 @@
       {const part = $derived(page === "Settings" ? SETTINGS : LIGHTING)}
       <h2>{page}</h2>
       {#if !saved[part].length}
-        <p class="empty">{connection.state === "failed" ? "Not read yet. Select Read again." : "Reading the keyboard..."}</p>
+        <p class="empty">
+          {connection.state === "failed"
+            ? "Not read yet. Select Read again."
+            : connection.state === "reading" || connection.state === "ready"
+              ? "Reading the keyboard..."
+              : "Not read yet. It appears here once the keyboard is connected."}
+        </p>
       {:else if part === LIGHTING}
         <LightBar now={layers[part]} saved={saved[part]} disabled={!snapshot?.writable} onedit={change} />
       {:else}
@@ -372,7 +378,7 @@
           {/each}
         </fieldset>
       {:else if panel === "restore"}
-        <Backups {saving} onfactory={() => restore(fillFrom(factory))} onbackup={restoreBackup} />
+        <Backups {saving} ready={!!snapshot?.settings} onfactory={() => restore(fillFrom(factory))} onbackup={restoreBackup} />
       {:else if panel === "test"}
         <KeyTest
           codes={keys.map((k) => saved[0][k.position]).filter((c) => c !== 0xe6)}

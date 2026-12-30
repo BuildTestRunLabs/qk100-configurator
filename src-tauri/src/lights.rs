@@ -16,7 +16,8 @@ pub fn allowed(s: Section, position: u8, value: u8) -> bool {
     }
 }
 
-/// The stored bytes, or starting values if the section was never written.
+/// The stored bytes, or starting values if the section was never written. A stored value that is
+/// not safe is replaced too, so it is never sent back.
 pub fn in_effect(s: Section, raw: &[u8]) -> Vec<u8> {
     let mut start = vec![0; 64];
     let mark = if s == Section::Lighting {
@@ -30,7 +31,17 @@ pub fn in_effect(s: Section, raw: &[u8]) -> Vec<u8> {
         62
     };
     start[mark..mark + 2].copy_from_slice(&[0xAA, 0x55]);
-    if raw[mark..mark + 2] == [0xAA, 0x55] { raw.to_vec() } else { start }
+    if raw[mark..mark + 2] != [0xAA, 0x55] {
+        return start;
+    }
+    let mut now = raw.to_vec();
+    for (i, value) in now.iter_mut().enumerate() {
+        // The app knows this position if it may write the starting value there.
+        if allowed(s, i as u8, start[i]) && !allowed(s, i as u8, *value) {
+            *value = start[i];
+        }
+    }
+    now
 }
 
 #[cfg(test)]
@@ -71,6 +82,16 @@ mod tests {
             assert_eq!(s[..11], [0, 0, 0, 0, 0, 0, 1, 7, 2, 0, 0]);
             assert_eq!((&s[11..62], &s[62..]), (&[0; 51][..], &[0xAA, 0x55][..]));
         }
+    }
+
+    #[test]
+    fn unsafe_stored_values_are_replaced_and_unknown_bytes_kept() {
+        let mut l = [0; 64];
+        l[..16].copy_from_slice(&[9, 1, 2, 3, 0, 0, 0, 0, 7, 15, 0, 1, 0, 0, 0xAA, 0x55]);
+        l[40] = 0x77;
+        let now = in_effect(Section::Lighting, &l);
+        assert_eq!(now[..16], [4, 1, 2, 3, 0, 0, 0, 0, 0, 3, 3, 1, 0, 0, 0xAA, 0x55]);
+        assert_eq!(now[40], 0x77);
     }
 
     #[test]

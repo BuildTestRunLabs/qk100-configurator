@@ -22,10 +22,12 @@ test("pages switch and keep the unsaved changes", async ({ page }) => {
   await expect(page.getByText("2 unsaved changes")).toBeVisible();
 });
 
-test("the effect in use and the one not applied yet are marked", async ({ page }) => {
+test("the effect last saved and the one not applied yet are marked", async ({ page }) => {
   await light(page);
   await expect(effect(page, "Bright")).toBeChecked();
-  await expect(page.locator("label", { hasText: "Bright" }).getByText("On the keyboard now")).toBeVisible();
+  await expect(page.locator("label", { hasText: "Bright" }).getByText("Last saved from a PC")).toBeVisible();
+  await expect(page.getByText("On the keyboard now")).toHaveCount(0);
+  await expect(page.getByText("Apply replaces them")).toBeVisible();
   await effect(page, "Breathe").check();
   await expect(page.locator("label", { hasText: "Breathe" }).getByText("Not applied yet")).toBeVisible();
 });
@@ -101,6 +103,12 @@ test("both pages wait for their data", async ({ page }) => {
   await expect(page.getByText("Reading the keyboard...")).toBeVisible();
   await push(page, ready);
   await expect(page.getByRole("radio", { name: "5 minutes" })).toBeChecked();
+});
+
+test("pages that were not read say so when nothing is being read", async ({ page }) => {
+  await light(page, { connection: { state: "disconnected" }, snapshot: { ...snapshot, lighting: null, settings: null } });
+  await expect(page.getByText("Not read yet")).toBeVisible();
+  await expect(page.getByText("Reading the keyboard...")).toHaveCount(0);
 });
 
 test("other firmware can be looked at but not changed", async ({ page }) => {

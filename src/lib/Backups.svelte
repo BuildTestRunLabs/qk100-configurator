@@ -4,10 +4,12 @@
   interface Props {
     /** The list is read again after a save, which adds a backup. */
     saving: boolean;
+    /** Whether everything a backup holds can be compared with the keyboard. */
+    ready: boolean;
     onfactory: () => void;
     onbackup: (file: string) => void;
   }
-  let { saving, onfactory, onbackup }: Props = $props();
+  let { saving, ready, onfactory, onbackup }: Props = $props();
 
   let backups = $state.raw<BackupInfo[]>([]);
   $effect(() => {
@@ -22,10 +24,10 @@
     <p>Puts the keys of all four layers in your unsaved changes. Nothing is sent until you press Apply.</p>
     <button onclick={onfactory}>Restore default keys</button>
   </div>
-  <h3>Backups, saved before each Apply</h3>
+  <h3>Backups of keys, lights and settings, saved before each Apply</h3>
   <div class="list" role="group" aria-label="Backups">
     {#each backups as b (b.file)}
-      <button onclick={() => onbackup(b.file)}>{when(b.created)}</button>
+      <button disabled={!ready} title={ready ? undefined : "The lights and settings are not read yet"} onclick={() => onbackup(b.file)}>{when(b.created)}</button>
     {:else}
       <p>No backups yet</p>
     {/each}

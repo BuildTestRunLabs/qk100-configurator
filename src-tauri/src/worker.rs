@@ -263,8 +263,9 @@ impl<H: Host> Worker<H> {
 
     pub fn set_clock(&mut self) -> Result<(), String> {
         self.writable()?;
-        let result = self.host.open().and_then(|mut t| set_clock(t.as_mut(), &|| self.host.clock()));
+        let result = self.host.open().and_then(|mut t| set_clock(t.as_mut(), &|| self.host.clock(), &|| self.host.vendor_app_running()));
         result.map_err(|e| match e {
+            _ if self.host.vendor_app_running() => ApplyError::Stopped(None).to_string(),
             LinkError::Disconnected => "The keyboard was unplugged before its clock was set.".into(),
             LinkError::Unopenable => "The keyboard cannot be opened. Close other keyboard software, then try again.".into(),
             _ => "The keyboard did not accept the time. Try again.".into(),
@@ -633,6 +634,20 @@ mod tests {
         assert_eq!(w.set_clock(), Ok(()));
         assert_eq!(host.0.lock().unwrap().ops, [0x18, 0x28, 0x02]);
         assert_eq!(w.connection(), &Connection::Ready);
+    }
+
+    #[test]
+    fn the_clock_is_not_tried_again_once_qk_config_runs() {
+        let (host, mut w) = plugged_in();
+        settle(&mut w);
+        {
+            let mut h = host.0.lock().unwrap();
+            h.ops.clear();
+            h.refuse = true;
+            h.vendor_app_after = Some(h.packets + 1);
+        }
+        assert!(w.set_clock().unwrap_err().contains("Close QK Config"));
+        assert_eq!(host.0.lock().unwrap().ops, [0x18]);
     }
 
     #[test]

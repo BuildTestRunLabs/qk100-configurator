@@ -65,9 +65,13 @@ pub fn write_layer(t: &mut dyn Transport, index: u8, raw: &[u8; 192]) -> Result<
 }
 
 /// Sets the keyboard's clock. `now` gives the clock packet, asked for again on every try.
-pub fn set_clock(t: &mut dyn Transport, now: &dyn Fn() -> Payload) -> Result<(), LinkError> {
+/// Not tried again once `stop` says so.
+pub fn set_clock(t: &mut dyn Transport, now: &dyn Fn() -> Payload, stop: &dyn Fn() -> bool) -> Result<(), LinkError> {
     let mut result = Ok(());
-    for _ in 0..ATTEMPTS {
+    for attempt in 0..ATTEMPTS {
+        if attempt > 0 && stop() {
+            break;
+        }
         result = command(t, &protocol::begin())
             .and_then(|_| command(t, &protocol::clock_request()))
             .and_then(|_| {
@@ -428,7 +432,7 @@ mod tests {
         set_clock(&mut sim, &|| {
             asked.set(asked.get() + 1);
             protocol::clock(2026, 12, 30, 14, 5, asked.get(), 3)
-        })
+        }, &|| false)
         .unwrap();
         assert_eq!(sim.clock, Some(protocol::clock(2026, 12, 30, 14, 5, 1, 3)));
         assert_eq!(ops(&sim), [0x18, 0x18, 0x28, 0x02]);
