@@ -23,5 +23,19 @@ Key layers, factory keymap and physical layout. Data files are in `src-tauri/dat
 | `Layer::with_key` | Copy with one key changed, ready to write |
 | `factory`, `layout` | Bundled factory codes and key shapes |
 
+## src-tauri/src/transport.rs
+`Transport` trait and `LinkError`.
+
+## src-tauri/src/sim.rs
+Test-only. `SimTransport` is an in-memory QK100; `Fault` makes it reject commands or unplug.
+
+## src-tauri/src/device.rs
+Transactions with the keyboard.
+
+| Symbol | Purpose |
+|--------|---------|
+| `command` | Send one command, check the reply, retry once |
+| `read_section`, `read_layer` | Read a storage area; ends with the commit QK Config sends |
+
 ## src-tauri/src/lib.rs
 Small; read the whole file.

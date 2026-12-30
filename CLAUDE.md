@@ -59,6 +59,8 @@ npm run e2e                                            # UI browser tests
 
 - `src-tauri/src/protocol.rs`: packet building and parsing, no I/O
 - `src-tauri/src/keymap.rs`, `src-tauri/data/`: layers, factory keymap, key shapes
+- `src-tauri/src/transport.rs`, `sim.rs`: real and simulated keyboard links
+- `src-tauri/src/device.rs`: transactions
 - `src-tauri/src/lib.rs`: Tauri entry point
 - `src/App.svelte`: UI
 
