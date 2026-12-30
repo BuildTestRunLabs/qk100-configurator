@@ -97,7 +97,7 @@ The only owner of the keyboard. Runs on its own thread.
 | `Worker::read_late` | Lighting and settings, read just after the keys are shown |
 
 ## src-tauri/src/tray.rs
-`add` makes the tray icon and its menu; `show` brings the window back; `listen` and `show_running` let a second start show the first window.
+`add` makes the tray icon and its menu; `show` brings the window back, or makes it again; `set_clock` serves the menu while there is no window; `listen` and `show_running` let a second start show the first window.
 
 ## src-tauri/src/autostart.rs
 Start with Windows, kept only in the registry: `enabled`, `set`, `update_path`.
@@ -106,7 +106,7 @@ Start with Windows, kept only in the registry: `enabled`, `set`, `update_path`.
 `Preferences` (clock sync, tray choices) with `load` and `save`, in `preferences.json`.
 
 ## src-tauri/src/lib.rs
-Tauri setup, the commands, the `state` event, and minimising to the tray.
+Tauri setup, the commands, the `state` event, minimising to the tray, and staying alive without a window.
 
 ## src/lib/keycodes.ts
 | Symbol | Purpose |

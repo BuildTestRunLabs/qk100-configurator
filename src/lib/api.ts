@@ -74,9 +74,14 @@ export const setPreferences = (preferences: Preferences) => invoke<void>("set_pr
 export const setStartWithWindows = (on: boolean) => invoke<void>("set_start_with_windows", { on });
 /** Brings the window back from the tray. */
 export const showWindow = () => invoke<void>("show_window");
-/** Calls `chosen` for the tray menu's entries that need the window. */
-export const watchTray = (chosen: (choice: "clock" | "exit") => void) =>
-  listen<"clock" | "exit">("tray", (event) => chosen(event.payload));
+/** Lets go of this page to free its memory. The app stays in the tray. */
+export const closeWindow = () => invoke<void>("close_window");
+export const quit = () => invoke<void>("quit");
+/** What went wrong while there was no window, once. */
+export const takeNotice = () => invoke<string | null>("take_notice");
+type TrayChoice = "clock" | "exit" | "minimise";
+/** Calls `chosen` for the tray menu's entries that need the window, and for minimising to the tray. */
+export const watchTray = (chosen: (choice: TrayChoice) => void) => listen<TrayChoice>("tray", (event) => chosen(event.payload));
 export const dismissUnfinished = () => invoke<void>("dismiss_unfinished");
 
 /** Calls `update` with the current state, then on every change. */

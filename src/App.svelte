@@ -3,17 +3,20 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import {
     applyKeys,
+    closeWindow,
     dismissUnfinished,
     getFactory,
     getLayout,
     getOptions,
     getUnfinished,
     loadBackup,
+    quit,
     refresh,
     setClock,
     setPreferences,
     setStartWithWindows,
     showWindow,
+    takeNotice,
     watchState,
     watchTray,
     type AppState,
@@ -85,18 +88,29 @@
   });
   getUnfinished().then((u) => (unfinished = u));
   getOptions().then((o) => (options = o));
+  takeNotice().then((text) => text && (message = { text, failed: true }));
 
   const appWindow = getCurrentWindow();
   appWindow.onCloseRequested((event) => {
     event.preventDefault();
-    if (options?.tray && options.closeToTray) appWindow.hide();
+    if (options?.tray && options.closeToTray) toTray();
     else exit();
   });
-  watchTray((choice) => (choice === "exit" ? exit() : setClockNow()));
+  watchTray((choice) => {
+    if (choice === "exit") exit();
+    else if (choice === "clock") setClockNow();
+    else toTray();
+  });
+
+  /** Unsaved changes live in this page, so it is only let go of without any. */
+  function toTray() {
+    if (saving || changes.length) appWindow.hide();
+    else closeWindow();
+  }
 
   function exit() {
     const action = closeAction(saving, changes.length > 0);
-    if (action === "close") return appWindow.destroy();
+    if (action === "close") return quit();
     surface();
     if (action === "ask") return askToClose();
     closing = true;
@@ -146,7 +160,7 @@
         ...(changes.length ? [`${count(changes) === 1 ? "1 unsaved change" : `${count(changes)} unsaved changes`} will be lost.`] : []),
       ],
       action: "Close without saving",
-      onaction: () => appWindow.destroy(),
+      onaction: quit,
     };
   }
 
@@ -296,10 +310,13 @@
     } finally {
       saving = false;
     }
-    if (!closing) return;
+    if (!closing) {
+      if (!message?.failed && !(await appWindow.isVisible())) toTray();
+      return;
+    }
     closing = false;
     if (changes.length || message?.failed) askToClose(message?.failed ? message.text : undefined);
-    else appWindow.destroy();
+    else quit();
   }
 
   function shortcut(event: KeyboardEvent) {

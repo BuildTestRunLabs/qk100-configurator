@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Sender, channel};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 
 use transport::{HidTransport, LinkError, Transport};
 use apply::{BACKUPS, KeyEdit};
@@ -54,6 +54,8 @@ struct Shared {
     state: Mutex<AppState>,
     requests: Sender<Request>,
     preferences: Mutex<Preferences>,
+    /// What went wrong while there was no window.
+    notice: Mutex<Option<String>>,
     /// Whether there is a tray icon to come back from.
     tray: AtomicBool,
     /// App data folder.
@@ -134,6 +136,24 @@ fn show_window(app: AppHandle) {
     tray::show(&app);
 }
 
+/// Lets go of the window, which frees most of the memory. The app stays in the tray.
+#[tauri::command]
+fn close_window(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.destroy();
+    }
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+fn take_notice(shared: State<Shared>) -> Option<String> {
+    shared.notice.lock().unwrap().take()
+}
+
 /// The choices on the Settings page that are about the app.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -206,6 +226,9 @@ pub fn run() {
             get_unfinished,
             dismiss_unfinished,
             show_window,
+            close_window,
+            quit,
+            take_notice,
             get_options,
             set_preferences,
             set_start_with_windows,
@@ -217,7 +240,7 @@ pub fn run() {
                 && shared.tray.load(Relaxed)
                 && shared.preferences.lock().unwrap().minimise_to_tray
             {
-                let _ = window.hide();
+                let _ = window.emit("tray", "minimise");
             }
         })
         .setup(move |app| {
@@ -229,6 +252,7 @@ pub fn run() {
                 state: Mutex::new(AppState { connection: Connection::Disconnected, snapshot: None }),
                 requests: sender,
                 preferences: Mutex::new(preferences),
+                notice: Mutex::new(None),
                 tray: AtomicBool::new(false),
                 dir: dir.clone(),
             });
@@ -252,8 +276,16 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            // Without a code, the last window has gone.
+            if let RunEvent::ExitRequested { code: None, api, .. } = event
+                && app.state::<Shared>().tray.load(Relaxed)
+            {
+                api.prevent_exit();
+            }
+        });
 }
 
 #[cfg(test)]

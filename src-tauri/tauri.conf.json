@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "create": false,
         "title": "QK100 Configurator",
         "width": 1240,
         "height": 800,
