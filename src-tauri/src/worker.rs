@@ -1,17 +1,20 @@
 //! The one owner of the keyboard: connection state and the latest read.
 
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::apply::{ApplyError, KeyEdit, apply};
 use crate::backup::capture;
 use crate::keymap::Layer;
 use crate::protocol::{self, Payload};
 use crate::transport::{LinkError, Transport};
 
 /// The firmware revision this app was checked against. Others are view-only.
-const SUPPORTED_REVISION: u16 = 0x0127;
+pub const SUPPORTED_REVISION: u16 = 0x0127;
 const POLL: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -21,7 +24,14 @@ pub enum Connection {
     VendorAppRunning,
     Reading,
     Ready,
+    /// Saving key layers: finished and in total.
+    Applying { done: usize, total: usize },
     Failed { message: String },
+}
+
+pub enum Request {
+    Refresh,
+    Apply { edits: Vec<KeyEdit>, reply: Sender<Result<(), String>> },
 }
 
 /// What the keyboard held at the last complete read. `layers` are the codes in effect.
@@ -44,7 +54,9 @@ pub trait Host: Send + Sync {
 }
 
 pub struct Worker<H: Host> {
-    host: H,
+    host: Arc<H>,
+    /// App data folder, for backups.
+    dir: PathBuf,
     connection: Connection,
     snapshot: Option<Snapshot>,
     /// A new read was asked for.
@@ -89,8 +101,8 @@ impl<H: Host> Transport for Watched<'_, H> {
 }
 
 impl<H: Host> Worker<H> {
-    pub fn new(host: H) -> Self {
-        Worker { host, connection: Connection::Disconnected, snapshot: None, reread: false }
+    pub fn new(host: H, dir: PathBuf) -> Self {
+        Worker { host: Arc::new(host), dir, connection: Connection::Disconnected, snapshot: None, reread: false }
     }
 
     pub fn connection(&self) -> &Connection {
@@ -131,7 +143,7 @@ impl<H: Host> Worker<H> {
 
     fn read(&mut self) -> Connection {
         let result = self.host.open().and_then(|link| {
-            read_all(&mut Watched { link, host: &self.host, ended: false })
+            read_all(&mut Watched { link, host: &*self.host, ended: false })
         });
         match result {
             Ok(snapshot) => {
@@ -152,15 +164,62 @@ impl<H: Host> Worker<H> {
         }
     }
 
-    /// Polls until every sender is gone. A message on `refresh` starts a new read.
-    pub fn run(mut self, refresh: Receiver<()>, mut changed: impl FnMut(&Self)) {
+    /// Saves edits to the keyboard. `changed` is called whenever the UI should be told.
+    pub fn apply(&mut self, edits: &[KeyEdit], changed: &mut dyn FnMut(&Self)) -> Result<(), String> {
+        if self.snapshot.as_ref().is_some_and(|s| !s.writable) {
+            return Err("This keyboard's firmware is not supported for changes.".into());
+        }
+        if self.host.vendor_app_running() {
+            return Err(ApplyError::Stopped(None).to_string());
+        }
+        if self.connection != Connection::Ready {
+            return Err("The keyboard is not ready. Wait until it is connected, then apply again.".into());
+        }
+        let host = self.host.clone();
+        let dir = self.dir.clone();
+        let result = match host.open() {
+            // Not `Watched`: it may end a transfer partway, which would leave a layer erased.
+            Ok(mut link) => apply(link.as_mut(), &dir, edits, &|| host.vendor_app_running(), &mut |done, total| {
+                self.connection = Connection::Applying { done, total };
+                changed(self);
+            }),
+            Err(_) => Err(ApplyError::Unplugged),
+        };
+        self.connection = Connection::Ready;
+        let result = match result {
+            Ok(layers) => {
+                if let Some(s) = &mut self.snapshot {
+                    for i in 0..4 {
+                        // A layer is only written when it changes.
+                        s.programmed[i] |= s.layers[i] != layers[i];
+                    }
+                    s.layers = layers;
+                }
+                Ok(())
+            }
+            Err(e) => {
+                // Find out what the keyboard holds now.
+                self.reread = true;
+                Err(e.to_string())
+            }
+        };
+        changed(self);
+        result
+    }
+
+    /// Polls and serves requests until every sender is gone.
+    pub fn run(mut self, requests: Receiver<Request>, mut changed: impl FnMut(&Self)) {
         loop {
             if self.tick().is_some() {
                 changed(&self);
             }
             let wait = if self.connection == Connection::Reading { Duration::ZERO } else { POLL };
-            match refresh.recv_timeout(wait) {
-                Ok(()) => self.refresh(),
+            match requests.recv_timeout(wait) {
+                Ok(Request::Refresh) => self.refresh(),
+                Ok(Request::Apply { edits, reply }) => {
+                    // The window may have gone; the save is done either way.
+                    let _ = reply.send(self.apply(&edits, &mut changed));
+                }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -209,6 +268,7 @@ mod tests {
         refuse_then_unplug: bool,
         rested: u64,
         cannot_open: bool,
+        layers: Option<[[u8; 192]; 4]>,
     }
 
     /// The simulator, with events in the outside world while it is in use.
@@ -219,7 +279,9 @@ mod tests {
             let mut w = self.1.lock().unwrap();
             w.packets += 1;
             w.vendor_app |= w.vendor_app_after.is_some_and(|n| w.packets >= n);
-            self.0.send(p)
+            let sent = self.0.send(p);
+            w.layers = Some(self.0.layers);
+            sent
         }
         fn receive(&mut self) -> Result<Payload, LinkError> {
             self.0.receive()
@@ -253,6 +315,7 @@ mod tests {
             let mut sim = SimTransport::new();
             sim.fault = w.fault_after.map(Fault::DisconnectAfter);
             sim.revision = w.revision.unwrap_or(sim.revision);
+            sim.layers = w.layers.unwrap_or(sim.layers);
             if w.refuse_then_unplug {
                 sim.fault = Some(Fault::Reject(u32::MAX));
             }
@@ -260,10 +323,26 @@ mod tests {
         }
     }
 
+    /// A folder of its own for each test.
+    fn folder() -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::env::temp_dir().join(format!("qk100-worker-{}-{n}", std::process::id()))
+    }
+
+    const VOLUME: KeyEdit = KeyEdit { layer: 1, position: 13, code: 0xB9 };
+
+    fn save(w: &mut Worker<FakeHost>, edits: &[KeyEdit]) -> (Result<(), String>, Vec<Connection>) {
+        let mut told = Vec::new();
+        let result = w.apply(edits, &mut |w| told.push(w.connection().clone()));
+        let _ = std::fs::remove_dir_all(&w.dir);
+        (result, told)
+    }
+
     fn plugged_in() -> (FakeHost, Worker<FakeHost>) {
         let host = FakeHost::default();
         host.0.lock().unwrap().plugged_in = true;
-        (host.clone(), Worker::new(host))
+        (host.clone(), Worker::new(host, folder()))
     }
 
     fn settle(w: &mut Worker<FakeHost>) -> Connection {
@@ -382,6 +461,53 @@ mod tests {
         let s = w.snapshot().unwrap();
         assert_eq!((s.layers[0][1], s.programmed), (0x29, [false; 4]));
         assert!(s.writable);
+    }
+
+    #[test]
+    fn a_save_reports_progress_and_shows_the_new_keys() {
+        let (host, mut w) = plugged_in();
+        settle(&mut w);
+        let (result, told) = save(&mut w, &[VOLUME]);
+        assert_eq!(result, Ok(()));
+        assert_eq!(told, [
+            Connection::Applying { done: 0, total: 1 },
+            Connection::Applying { done: 1, total: 1 },
+            Connection::Ready,
+        ]);
+        let s = w.snapshot().unwrap();
+        assert_eq!((s.layers[1][13], s.programmed[1]), (0xB9, true));
+        assert_eq!(host.0.lock().unwrap().layers.unwrap()[1][13], 0xB9);
+        assert_eq!(w.tick(), None);
+    }
+
+    #[test]
+    fn other_firmware_refuses_a_save() {
+        let (host, mut w) = plugged_in();
+        host.0.lock().unwrap().revision = Some(0x0126);
+        settle(&mut w);
+        assert!(save(&mut w, &[VOLUME]).0.unwrap_err().contains("not supported"));
+        assert_eq!(host.0.lock().unwrap().opens, 1);
+    }
+
+    #[test]
+    fn a_save_needs_a_connected_keyboard() {
+        let (host, mut w) = plugged_in();
+        assert!(save(&mut w, &[VOLUME]).0.unwrap_err().contains("not ready"));
+        settle(&mut w);
+        host.0.lock().unwrap().vendor_app = true;
+        assert!(save(&mut w, &[VOLUME]).0.unwrap_err().contains("Close QK Config"));
+        assert_eq!(host.0.lock().unwrap().opens, 1);
+    }
+
+    #[test]
+    fn a_failed_save_is_followed_by_a_new_read() {
+        let (host, mut w) = plugged_in();
+        settle(&mut w);
+        host.0.lock().unwrap().fault_after = Some(5);
+        assert!(save(&mut w, &[VOLUME]).0.unwrap_err().contains("unplugged"));
+        host.0.lock().unwrap().fault_after = None;
+        assert_eq!(w.tick(), Some(Connection::Reading));
+        assert_eq!(w.tick(), Some(Connection::Ready));
     }
 
     #[test]

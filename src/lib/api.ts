@@ -3,7 +3,25 @@ import { listen } from "@tauri-apps/api/event";
 
 export type Connection =
   | { state: "disconnected" | "vendorAppRunning" | "reading" | "ready" }
+  | { state: "applying"; done: number; total: number }
   | { state: "failed"; message: string };
+
+export interface KeyEdit {
+  layer: number;
+  position: number;
+  code: number;
+}
+
+export interface BackupInfo {
+  file: string;
+  /** Milliseconds since 1970. */
+  created: number;
+}
+
+export interface Unfinished {
+  backup: string;
+  edits: KeyEdit[];
+}
 
 export interface Snapshot {
   revision: number;
@@ -32,6 +50,13 @@ export interface KeyShape {
 
 export const getLayout = () => invoke<KeyShape[]>("get_layout");
 export const refresh = () => invoke<void>("refresh");
+/** Resolves once the edits are on the keyboard; rejects with the reason as text. */
+export const applyKeys = (edits: KeyEdit[]) => invoke<void>("apply_keys", { edits });
+export const getFactory = () => invoke<number[][]>("get_factory");
+export const listBackups = () => invoke<BackupInfo[]>("list_backups");
+export const loadBackup = (file: string) => invoke<number[][]>("load_backup", { file });
+export const getUnfinished = () => invoke<Unfinished | null>("get_unfinished");
+export const dismissUnfinished = () => invoke<void>("dismiss_unfinished");
 
 /** Calls `update` with the current state, then on every change. */
 export async function watchState(update: (state: AppState) => void) {

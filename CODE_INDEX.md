@@ -57,7 +57,16 @@ Transactions with the keyboard.
 | Symbol | Purpose |
 |--------|---------|
 | `capture` | Read every section as raw bytes |
-| `save`, `load` | JSON file, written whole or not at all; `load` checks sizes |
+| `save`, `load` | JSON file; `load` checks sizes |
+| `write_json` | Writes a whole file or leaves the old one |
+| `list`, `load_named` | Backups offered to the user; only listed names can be loaded |
+
+## src-tauri/src/apply.rs
+| Symbol | Purpose |
+|--------|---------|
+| `apply` | Back up, change only the edited positions, write, verify |
+| `ApplyError` | Its text is what the user reads |
+| `unfinished`, `forget_unfinished` | The record of a save that did not finish |
 
 ## src-tauri/src/worker.rs
 The only owner of the keyboard. Runs on its own thread.
@@ -68,11 +77,12 @@ The only owner of the keyboard. Runs on its own thread.
 | `Host` | Access to the PC, faked in tests |
 | `Watched` | The link during a read; ends it when QK Config opens or the cable is pulled |
 | `Worker::tick` | One poll: vendor app, presence, then read |
-| `Worker::run` | Poll loop with refresh requests |
+| `Worker::apply` | Save edits, report progress, update the snapshot |
+| `Request`, `Worker::run` | Poll loop that serves read and save requests |
 | `read_all` | A capture turned into a `Snapshot` with effective layers |
 
 ## src-tauri/src/lib.rs
-Tauri setup, the `get_state`, `get_layout` and `refresh` commands, and the `state` event.
+Tauri setup, the commands, and the `state` event.
 
 ## src/lib/keycodes.ts
 | Symbol | Purpose |
@@ -81,7 +91,7 @@ Tauri setup, the `get_state`, `get_layout` and `refresh` commands, and the `stat
 | `legend` | Short text for the key face; always part of the label |
 
 ## src/lib/api.ts
-Types shared with Rust, `getLayout`, `refresh`, and `watchState` (current state, then every change).
+Types shared with Rust (checked by `state.fixture.ts`), one function per command, and `watchState` (current state, then every change).
 
 ## src/lib/KeyMap.svelte
 The drawn keyboard. `move` picks the next key for an arrow press.

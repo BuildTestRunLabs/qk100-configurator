@@ -46,13 +46,18 @@ pub fn save(dir: &Path, b: &Backup) -> io::Result<PathBuf> {
         .map(|n| dir.join(format!("qk100-{}-{n}.json", b.created)))
         .find(|p| !p.exists())
         .expect("some number is free");
+    write_json(&path, b)?;
+    Ok(path)
+}
+
+/// Writes a whole file or leaves the old one.
+pub fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
     let partial = path.with_extension("tmp");
     let mut file = File::create(&partial)?;
-    file.write_all(&serde_json::to_vec(b)?)?;
+    file.write_all(&serde_json::to_vec(value)?)?;
     file.sync_all()?;
     drop(file);
-    fs::rename(&partial, &path)?;
-    Ok(path)
+    fs::rename(&partial, path)
 }
 
 pub fn load(path: &Path) -> io::Result<Backup> {
@@ -65,6 +70,37 @@ pub fn load(path: &Path) -> io::Result<Backup> {
         Ok(b)
     } else {
         Err(io::Error::new(io::ErrorKind::InvalidData, "not a complete QK100 backup"))
+    }
+}
+
+/// A saved file as offered to the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BackupInfo {
+    pub file: String,
+    pub created: u64,
+}
+
+/// Newest first. A missing folder is an empty list.
+pub fn list(dir: &Path) -> Vec<BackupInfo> {
+    let mut all: Vec<BackupInfo> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let file = entry.ok()?.file_name().into_string().ok()?;
+            let created = file.strip_prefix("qk100-")?.strip_suffix(".json")?.split('-').next()?.parse().ok()?;
+            Some(BackupInfo { file, created })
+        })
+        .collect();
+    all.sort_by(|a, b| (b.created, &b.file).cmp(&(a.created, &a.file)));
+    all
+}
+
+/// Loads a file that `list` offers. Any other name, such as a path, is not found.
+pub fn load_named(dir: &Path, file: &str) -> io::Result<Backup> {
+    if list(dir).iter().any(|b| b.file == file) {
+        load(&dir.join(file))
+    } else {
+        Err(io::ErrorKind::NotFound.into())
     }
 }
 
@@ -106,6 +142,36 @@ mod tests {
         assert_eq!(load(&first).unwrap().layers[0][5], 0);
         assert_eq!(load(&second).unwrap().layers[0][5], 7);
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 2, "no temporary files left");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn lists_newest_first_and_ignores_other_files() {
+        let mut backup = capture(&mut SimTransport::new()).unwrap();
+        let dir = folder("list");
+        assert_eq!(list(&dir), []);
+        for created in [1000, 3000, 2000] {
+            backup.created = created;
+            save(&dir, &backup).unwrap();
+        }
+        fs::write(dir.join("notes.txt"), "").unwrap();
+        fs::write(dir.join("qk100-5-0.tmp"), "").unwrap();
+        assert_eq!(list(&dir).iter().map(|b| b.created).collect::<Vec<_>>(), [3000, 2000, 1000]);
+        assert_eq!(load_named(&dir, &list(&dir)[0].file).unwrap().created, 3000);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn backup_names_cannot_leave_the_folder() {
+        let backup = capture(&mut SimTransport::new()).unwrap();
+        let dir = folder("names");
+        let inner = dir.join("inner");
+        let outside = save(&dir, &backup).unwrap();
+        save(&inner, &backup).unwrap();
+        let name = outside.file_name().unwrap().to_str().unwrap();
+        for bad in [format!("../{name}"), format!("..\\{name}"), outside.display().to_string(), String::new()] {
+            assert_eq!(load_named(&inner, &bad).unwrap_err().kind(), io::ErrorKind::NotFound, "{bad}");
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 

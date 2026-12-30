@@ -1,3 +1,4 @@
+pub mod apply;
 pub mod backup;
 pub mod device;
 pub mod keymap;
@@ -7,6 +8,7 @@ mod sim;
 pub mod transport;
 pub mod worker;
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::mpsc::{Sender, channel};
 
@@ -14,7 +16,9 @@ use serde::Serialize;
 use tauri::{Emitter, Manager, State};
 
 use transport::{HidTransport, LinkError, Transport};
-use worker::{Connection, Host, Snapshot, Worker};
+use apply::{BACKUPS, KeyEdit, Unfinished};
+use backup::BackupInfo;
+use worker::{Connection, Host, Request, SUPPORTED_REVISION, Snapshot, Worker};
 
 struct ThisPc;
 
@@ -39,7 +43,9 @@ struct AppState {
 
 struct Shared {
     state: Mutex<AppState>,
-    refresh: Sender<()>,
+    requests: Sender<Request>,
+    /// App data folder.
+    dir: PathBuf,
 }
 
 #[tauri::command]
@@ -55,7 +61,50 @@ fn get_layout() -> Vec<keymap::KeyShape> {
 #[tauri::command]
 fn refresh(shared: State<Shared>) {
     // The worker outlives the window, so this only fails while the app is closing.
-    let _ = shared.refresh.send(());
+    let _ = shared.requests.send(Request::Refresh);
+}
+
+/// Returns once the edits are on the keyboard, or with the reason they are not.
+#[tauri::command(async)]
+fn apply_keys(shared: State<Shared>, edits: Vec<KeyEdit>) -> Result<(), String> {
+    let (reply, result) = channel();
+    let closed = |_| "The app is closing.".to_string();
+    shared.requests.send(Request::Apply { edits, reply }).map_err(|_| closed(()))?;
+    result.recv().map_err(|_| closed(()))?
+}
+
+#[tauri::command]
+fn get_factory() -> [Vec<u8>; 4] {
+    std::array::from_fn(|i| keymap::factory(i).0.to_vec())
+}
+
+#[tauri::command(async)]
+fn list_backups(shared: State<Shared>) -> Vec<BackupInfo> {
+    backup::list(&shared.dir.join(BACKUPS))
+}
+
+/// The codes in effect when the backup was made.
+#[tauri::command(async)]
+fn load_backup(shared: State<Shared>, file: String) -> Result<[Vec<u8>; 4], String> {
+    let saved = backup::load_named(&shared.dir.join(BACKUPS), &file)
+        .map_err(|_| "This backup cannot be read.")?;
+    if saved.revision != SUPPORTED_REVISION {
+        return Err("This backup is from other firmware.".into());
+    }
+    Ok(std::array::from_fn(|i| {
+        let layer = keymap::Layer::from_bytes(&saved.layers[i]).expect("load checks sizes");
+        layer.effective(i).0.to_vec()
+    }))
+}
+
+#[tauri::command(async)]
+fn get_unfinished(shared: State<Shared>) -> Option<Unfinished> {
+    apply::unfinished(&shared.dir)
+}
+
+#[tauri::command(async)]
+fn dismiss_unfinished(shared: State<Shared>) {
+    apply::forget_unfinished(&shared.dir);
 }
 
 /// Brings the open window forward, or explains why this copy closes.
@@ -83,16 +132,28 @@ pub fn run() {
         return show_running_copy();
     };
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_state, get_layout, refresh])
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            get_layout,
+            refresh,
+            apply_keys,
+            get_factory,
+            list_backups,
+            load_backup,
+            get_unfinished,
+            dismiss_unfinished,
+        ])
         .setup(|app| {
-            let (refresh, requests) = channel();
+            let (sender, requests) = channel();
+            let dir = app.path().app_data_dir()?;
             app.manage(Shared {
                 state: Mutex::new(AppState { connection: Connection::Disconnected, snapshot: None }),
-                refresh,
+                requests: sender,
+                dir: dir.clone(),
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                Worker::new(ThisPc).run(requests, |w| {
+                Worker::new(ThisPc, dir).run(requests, |w| {
                     let state = AppState {
                         connection: w.connection().clone(),
                         snapshot: w.snapshot().cloned(),
@@ -105,4 +166,35 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The TypeScript file holds this JSON, and `npm run check` checks it against the UI's types.
+    #[test]
+    fn the_state_sent_to_the_ui_matches_its_types() {
+        let snapshot = Snapshot {
+            revision: 0x0127,
+            writable: true,
+            layers: std::array::from_fn(|i| vec![i as u8]),
+            programmed: [false, true, false, false],
+            lighting: vec![1],
+            settings: vec![2],
+            macros: vec![3],
+        };
+        let states = [
+            AppState { connection: Connection::Disconnected, snapshot: None },
+            AppState { connection: Connection::VendorAppRunning, snapshot: None },
+            AppState { connection: Connection::Reading, snapshot: None },
+            AppState { connection: Connection::Ready, snapshot: Some(snapshot) },
+            AppState { connection: Connection::Applying { done: 1, total: 2 }, snapshot: None },
+            AppState { connection: Connection::Failed { message: "Why.".into() }, snapshot: None },
+        ];
+        let file = include_str!("../../src/lib/state.fixture.ts");
+        let json = file.split_once(" = ").unwrap().1.trim_end().trim_end_matches(';');
+        let expected: serde_json::Value = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_value(states).unwrap(), expected);
+    }
 }
