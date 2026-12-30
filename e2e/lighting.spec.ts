@@ -68,9 +68,9 @@ test("only the controls an effect uses are shown", async ({ page }) => {
   for (const [name, shown] of [
     ["Wave", [1, 1, 1, 1]],
     ["Breathe", [1, 1, 1, 1]],
-    ["Cycle", [0, 0, 1, 1]],
-    ["Bright", [1, 0, 0, 1]],
-    ["Scan", [0, 0, 1, 1]],
+    ["Cycle", [0, 1, 1, 1]],
+    ["Bright", [1, 1, 0, 1]],
+    ["Scan", [0, 1, 1, 1]],
     ["Off", [0, 0, 0, 0]],
   ] as const) {
     await effect(page, name).check();
@@ -79,6 +79,26 @@ test("only the controls an effect uses are shown", async ({ page }) => {
   await effect(page, "Wave").check();
   await many.check();
   await expect(colour).toHaveCount(0);
+});
+
+test("every effect has the same colour choice, off where the keyboard cannot do it", async ({ page }) => {
+  await light(page);
+  const one = page.getByRole("radio", { name: "One colour" });
+  const many = page.getByRole("radio", { name: "Many colours" });
+  await effect(page, "Wave").check();
+  await many.check();
+  for (const [name, can, now] of [
+    ["Wave", [true, true], many],
+    ["Breathe", [true, true], many],
+    ["Cycle", [false, true], many],
+    ["Bright", [true, false], one],
+    ["Scan", [false, true], many],
+  ] as const) {
+    await effect(page, name).check();
+    expect([await one.isEnabled(), await many.isEnabled()], name).toEqual(can);
+    await expect(now, name).toBeChecked();
+  }
+  await expect(page.getByText("The keyboard stores one chosen colour")).toBeVisible();
 });
 
 test("Scan says how to get one colour", async ({ page }) => {

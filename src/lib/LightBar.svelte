@@ -12,6 +12,8 @@
   let { now, saved, disabled, onedit }: Props = $props();
 
   let effect = $derived(effects.find((e) => e.value === now[EFFECT]));
+  /** 0 for one colour, 1 for many. The choice counts only where the effect can do both. */
+  let many = $derived(effect?.colour && effect.many ? now[MANY] : effect?.many ? 1 : 0);
   const set = (position: number, code: number) => onedit([{ layer: LIGHTING, position, code }]);
 </script>
 
@@ -31,17 +33,16 @@
 {#if effect && effect.value !== 6}
   <fieldset class="rows" {disabled}>
     <legend class="hidden">Look</legend>
-    {#if effect.many}
-      <div class="row" role="radiogroup" aria-label="Colours">
-        <span class="name" aria-hidden="true">Colours</span>
-        {#each ["One colour", "Many colours"] as name, value}
-          <label class="chip">
-            <input type="radio" name="many" checked={now[MANY] === value} onchange={() => set(MANY, value)} /><span>{name}</span>
-          </label>
-        {/each}
-      </div>
-    {/if}
-    {#if effect.colour && !(effect.many && now[MANY] === 1)}
+    <div class="row" role="radiogroup" aria-label="Colours">
+      <span class="name" aria-hidden="true">Colours</span>
+      {#each ["One colour", "Many colours"] as name, value}
+        {const can = $derived(value ? effect.many : effect.colour)}
+        <label class="chip" title={can ? undefined : `The keyboard cannot show ${effect.name} this way`}>
+          <input type="radio" name="many" disabled={!can} checked={many === value} onchange={() => set(MANY, value)} /><span>{name}</span>
+        </label>
+      {/each}
+    </div>
+    {#if many === 0}
       <label class="row">
         <span class="name">Colour</span>
         <input type="color" value={colourOf(now)} onchange={(e) => onedit(colourEdits(e.currentTarget.value))} />
@@ -59,7 +60,7 @@
 {/if}
 
 <p class="hint">
-  Changes made with the keyboard's own keys do not appear here, and Apply replaces them. The white Caps Lock and
+  Changes made with the keyboard's own keys do not appear here, and Apply replaces them. The keyboard stores one chosen colour; "Many colours" is its own fixed set. The white Caps Lock and
   Num Lock lights cover their side of the bar and follow its brightness. Their colour is fixed in the keyboard.
 </p>
 
@@ -71,6 +72,11 @@
 {/snippet}
 
 <style>
+  .chip input:disabled + span {
+    border-style: dashed;
+    color: var(--muted);
+    cursor: default;
+  }
   input[type="range"] {
     width: 240px;
     accent-color: var(--accent);

@@ -33,13 +33,13 @@ export function allowed(layer: number, position: number, value: number): boolean
   return range !== undefined && value >= range[0] && value <= range[1];
 }
 
-/** `colour` and `many`: whether the effect follows the chosen colour, and can show many. */
+/** `colour` and `many`: whether the effect can show the one chosen colour, and the keyboard's own set. */
 export const effects = [
   { value: 1, name: "Wave", about: "Colour moves along the bar", colour: true, many: true, speed: true },
   { value: 2, name: "Breathe", about: "Fades in and out", colour: true, many: true, speed: true },
-  { value: 3, name: "Cycle", about: "Changes from one colour to the next", colour: false, many: false, speed: true },
+  { value: 3, name: "Cycle", about: "Changes from one colour to the next", colour: false, many: true, speed: true },
   { value: 4, name: "Bright", about: "Steady colour", colour: true, many: false, speed: false },
-  { value: 5, name: "Scan", about: "Lights run along the bar and back", colour: false, many: false, speed: true },
+  { value: 5, name: "Scan", about: "Lights run along the bar and back", colour: false, many: true, speed: true },
   { value: 6, name: "Off", about: "The bar stays dark", colour: false, many: false, speed: false },
 ];
 
