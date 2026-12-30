@@ -14,6 +14,8 @@ Replace QK Config 1.7.3.2 for one keyboard, the QK100 tri-mode. QK Config works 
 2. Show clearly what is on the keyboard, what is an unsaved edit, and whether an apply worked.
 3. Never leave the user guessing after a failure: every error says what happened and what state the keyboard is in.
 
+4. Work for any QK100 owner, not only the author. The user wants to share it.
+
 ### Non-goals
 
 - Firmware flashing. A failed flash could disable the keyboard. The device already reports revision 1.27, the latest version supplied. The vendor's updater remains the tool for this.
@@ -36,6 +38,9 @@ The project has failed, even if it technically works, if:
 - The protocol comes from static analysis of QK Config and the keyboard's own firmware image. No command has been sent to the keyboard yet. Section 5 marks what is still unproven.
 - QK Config must be closed while this app is writing. Two programs interleaving commands could corrupt a transfer.
 - The app does not bundle QK Config's images, fonts or binaries.
+- Nothing specific to one owner is built in: defaults come from the firmware, and personal data stays in that person's app data folder.
+- Writing is enabled only for firmware revision `0127`, the one analysed. On any other revision the app opens view-only, says why, and names the vendor's updater. It does not flash anything.
+- The installer must work on a clean Windows 10 or 11 PC without developer tools, including one without WebView2.
 
 ## 3. Approaches considered
 
@@ -272,7 +277,7 @@ Each stage ends with something that can be checked.
 | 4. Lighting and settings | Effects, sleep, clock | Effect names and spare bytes in 5.5 resolved |
 | 5. Screen | Import, edit, upload | Corner pattern correct; user GIF plays |
 | 6. Macros | Record, edit, assign | Macro plays; oversize macro refused |
-| 7. Finish | QK Config import, installer, README, docs | Clean install works. The installer is unsigned, so Windows may show a warning |
+| 7. Finish | QK Config import, installer, README, docs | Clean install works on a second PC, ideally with another owner's keyboard, including one on different firmware. A licence is chosen. The installer is unsigned, so Windows may show a warning |
 
 Stop condition: if stage 2 does not behave as predicted, stop writing to the keyboard and return to analysis. A fallback is to capture QK Config's own USB traffic, which would need a capture tool and the user's agreement to install it.
 

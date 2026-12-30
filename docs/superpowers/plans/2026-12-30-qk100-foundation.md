@@ -276,7 +276,7 @@ Expected: device info matches; each layer is either programmed (`A5` at 191) or 
 - Consumes: `read_section`, `read_layer`, `HidTransport::open`, `vendor_app_running`, `layout`, `Layer::effective`
 - Produces:
   - `enum Connection { Disconnected, VendorAppRunning, Reading, Ready, Failed { message: String } }`, serialised as `{ "state": "ready" }` style, camelCase
-  - `struct Snapshot { revision: u16, layers: [Vec<u8>; 4], programmed: [bool; 4], lighting: Vec<u8>, settings: Vec<u8>, macros: Vec<u8> }`: `layers` holds effective codes
+  - `struct Snapshot { revision: u16, writable: bool, layers: [Vec<u8>; 4], programmed: [bool; 4], lighting: Vec<u8>, settings: Vec<u8>, macros: Vec<u8> }`: `layers` holds effective codes; `writable` is true only for revision `0127`
   - `trait Host: Send { fn vendor_app_running(&self) -> bool; fn open(&self) -> Result<Box<dyn Transport>, LinkError>; }`
   - `struct Worker<H: Host>`, `Worker::new(host: H)`, `Worker::tick(&mut self) -> Option<Connection>`: one poll, returns a changed state; `Worker::snapshot(&self) -> Option<&Snapshot>`
   - Tauri commands `get_state() -> { connection, snapshot }`, `get_layout() -> Vec<KeyShape>`, `refresh()`; events `connection` and `snapshot`
@@ -288,13 +288,14 @@ Expected: device info matches; each layer is either programmed (`A5` at 191) or 
 #[test] fn unplug_during_read_keeps_the_old_snapshot()        // Ready, then refresh with DisconnectAfter(3): Disconnected, snapshot() still Some
 #[test] fn reconnects_without_help()                          // Disconnected, host opens again: Ready within 2 ticks
 #[test] fn blank_layers_arrive_as_factory_keys()              // layers[0][1] == 0x29, programmed == [false; 4]
+#[test] fn other_firmware_is_view_only()                      // sim.revision = 0x0126: Ready, snapshot().writable == false
 ```
 
 Each comment states that test's required assertions.
 
 - [ ] **Step 2: Run `cargo test --manifest-path src-tauri/Cargo.toml worker`.** Expected: FAIL.
 - [ ] **Step 3: Implement. One thread calls `tick` every second and is the only owner of the transport. When `Ready`, a tick checks presence by listing HID devices, not by sending a command: add `fn present(&self) -> bool` to `Host`. Commands reach the thread over an `mpsc` channel, so no Tauri command blocks.**
-- [ ] **Step 4: Run again.** Expected: 4 passed.
+- [ ] **Step 4: Run again.** Expected: 5 passed.
 - [ ] **Step 5: Commit:** `feat: add device worker and app commands`
 
 ### Task 6: Read-only key map UI
@@ -333,6 +334,7 @@ test("shows 99 keys and switches layer")       // getByRole("button", { name: /^
 test("disconnected keeps the map, marked old") // text "Disconnected" and "Showing the last read"; 99 keys still present
 test("asks to close QK Config")                // state vendorAppRunning shows "Close QK Config to continue"
 test("works by keyboard alone")                // Tab to the map, arrow right, Enter: that key has aria-pressed="true"
+test("other firmware is marked view only")    // writable false shows "View only: this app supports firmware 1.27"
 test("fits at 1100 x 720 in light and dark")   // no horizontal scrollbar; axe reports no contrast failures in either theme
 ```
 
@@ -412,7 +414,7 @@ Order: begin, write request, three data packets 10 ms apart, commit, finish, pau
 
 - [ ] **Step 1: Add the three commands**
 
-`set` refuses to run unless a backup file exists, prints the exact change, and needs `--yes`. `restore` writes back only layers that differ from the file.
+`set` refuses to run unless a backup file exists, refuses any revision other than `0127`, prints the exact change, and needs `--yes`. `restore` writes back only layers that differ from the file.
 
 - [ ] **Step 2: Run `probe backup`.** Expected: a file that `load` accepts, with bytes equal to Task 4's reads.
 - [ ] **Step 3: STOP AND ASK THE USER**
