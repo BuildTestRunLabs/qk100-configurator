@@ -116,3 +116,10 @@ Reported by the user: it opens, never closes, and cannot be closed until the who
 - The firmware's key handler (`27DA`) passes F1 to F12 through unchanged. It has no F-row to media conversion.
 - No layer of the factory keymap holds a media code (`B0` to `BA`).
 - The keyboard uses an Apple USB ID (`05AC:024F`). A likely explanation for media keys working elsewhere is that macOS converts the F-row itself. Not tested.
+
+## Layers and special codes
+
+- The highest active layer wins. Code `03` falls through to the layer below, down to layer 0 (`2A08`). [O]
+- `E5` to `E8` hold layers 0 to 3, `EA` to `ED` flip them. Each layer is one bit (`27DA`). Releasing `E5` clears layer 0 itself, which would leave most keys dead. [O]
+- Media codes index a table of standard media functions at `10ED2`: `B0` next, `B1` previous, `B2` stop, `B3` play/pause, `B5` mute, `B6` fast forward, `B7` rewind, `B9` volume up, `BA` volume down, `C7` calculator, `CE` and `CF` screen brightness. [O]
+- `FB` flips a stored mode in which the left Win and Alt keys are swapped (`244C`, `27DA`): the Windows or Mac layout. From the factory it is Fn and the backtick key. [O]

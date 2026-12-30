@@ -90,6 +90,22 @@ Tauri setup, the commands, and the `state` event.
 | `label` | Full name of a key code |
 | `legend` | Short text for the key face; always part of the label |
 
+| `groups` | What the picker offers |
+| `codeFromKey` | Browser key name to key code |
+
+## src/lib/draft.ts
+| Symbol | Purpose |
+|--------|---------|
+| `edit`, `discard`, `undo`, `redo` | Return a new draft |
+| `changes`, `view` | Edits that differ from the keyboard; layers as they would be after saving |
+
+## src/lib/guards.ts
+| Symbol | Purpose |
+|--------|---------|
+| `resolve` | The code a key sends while given layers are on |
+| `warnings`, `needsConfirm` | Ways the user could get stuck; functions that ask first |
+| `mediaOnFn`, `mediaSwitch`, `fillFrom` | Presets, and edits from a whole set of layers |
+
 ## src/lib/api.ts
 Types shared with Rust (checked by `state.fixture.ts`), one function per command, and `watchState` (current state, then every change).
 

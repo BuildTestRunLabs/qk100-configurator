@@ -14,8 +14,9 @@ test.each([
   [0x74, "M0"],
   [0x83, "M15"],
   [0x9d, "Lights On/Off"],
-  [0xe8, "MO(3)"],
-  [0xed, "TG(3)"],
+  [0xe8, "MO(3) (hold for layer 3)"],
+  [0xed, "TG(3) (layer 3 on or off)"],
+  [0xfb, "Sys (Windows or Mac layout)"],
   [0xfc, "Unknown (FC)"],
 ])("label of %i is %s", (code, name) => {
   expect(label(code)).toBe(name);
