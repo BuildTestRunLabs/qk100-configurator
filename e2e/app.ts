@@ -50,7 +50,7 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
         get_factory: () => layers,
         list_backups: () => [],
         set_clock: () => {},
-        get_options: () => ({ keepClock: false, closeToTray: true, minimiseToTray: false, startWithWindows: false, tray: false }),
+        get_options: () => ({ keepClock: false, closeToTray: true, minimiseToTray: false, keepBackups: null, startWithWindows: false, tray: false }),
         set_preferences: ({ preferences }) => void (w.preferences = preferences),
         set_start_with_windows: ({ on }) => void (w.startWithWindows = on),
         "plugin:window|is_visible": () => !w.hidden,

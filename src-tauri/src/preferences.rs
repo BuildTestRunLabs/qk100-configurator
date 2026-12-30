@@ -13,11 +13,13 @@ pub struct Preferences {
     pub keep_clock: bool,
     pub close_to_tray: bool,
     pub minimise_to_tray: bool,
+    /// How many backups to keep, 1 to 999. None: all.
+    pub keep_backups: Option<u16>,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Preferences { keep_clock: false, close_to_tray: true, minimise_to_tray: false }
+        Preferences { keep_clock: false, close_to_tray: true, minimise_to_tray: false, keep_backups: None }
     }
 }
 
@@ -39,7 +41,7 @@ mod tests {
     fn choices_are_kept_and_gaps_get_the_defaults() {
         let dir = std::env::temp_dir().join(format!("qk100-preferences-{}", std::process::id()));
         assert_eq!(load(&dir), Preferences::default());
-        let changed = Preferences { keep_clock: true, close_to_tray: false, minimise_to_tray: true };
+        let changed = Preferences { keep_clock: true, close_to_tray: false, minimise_to_tray: true, keep_backups: Some(20) };
         save(&dir, &changed).unwrap();
         assert_eq!(load(&dir), changed);
         std::fs::write(dir.join(FILE), r#"{"keepClock":true}"#).unwrap();

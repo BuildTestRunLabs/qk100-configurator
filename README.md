@@ -62,6 +62,7 @@ Change what your keys do, set the light bar, and set the keyboard's clock and sl
 
 ### Safety and privacy
 - Every Apply makes a backup first. **Restore** brings back a backup or the default keys.
+- Keep all backups, or only the newest 1 to 999. **Open backup folder** on the Settings page shows where they are.
 - If the cable comes out during a save, the app offers to finish the save or put back what was there.
 - It warns you before a change that could leave you without a key you need.
 - It never changes the keyboard's firmware.

@@ -2,14 +2,6 @@
 
 Wanted, not built yet. Remove an item when it ships.
 
-## Backups on the Settings page
-
-- Choose how many backups to keep: **All** (the default), or a number from 1 to 999 that the user types.
-- With a number set, the oldest backups are deleted after a new one is written and checked. The newest is never deleted, nor any backup while a save is unfinished.
-- Before a lower number deletes existing backups, say how many will go and ask.
-- Show how many backups there are and the space they use. One is about 8 KB, so 999 take about 8 MB.
-- **Open backup folder** shows the folder in File Explorer.
-
 ## Download from GitHub Releases
 
 - Offer a ready-made app, so people do not have to clone and build. The repository must be public for others to download it.

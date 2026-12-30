@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { test, type Page } from "@playwright/test";
 import { assign, button, calls, closeWindow, closed, expect, finish, gone, hidden, key, keys, open, ready, setSave, tray } from "./app";
 
-const options = { keepClock: false, closeToTray: true, minimiseToTray: false, startWithWindows: false, tray: true };
+const options = { keepClock: false, closeToTray: true, minimiseToTray: false, keepBackups: null, startWithWindows: false, tray: true };
 const start = async (page: Page, changed: Partial<typeof options> = {}, replies: Record<string, unknown> = {}) => {
   await open(page, ready, 0, { get_options: { ...options, ...changed }, ...replies });
   await expect(keys(page)).toHaveCount(99);
@@ -124,7 +124,7 @@ test("the choices about the app are shown and saved", async ({ page }) => {
   await expect(box(page, "Start with Windows")).toBeChecked();
   await box(page, "Sync automatically").check();
   await box(page, "Minimise to the tray").check();
-  await expect.poll(() => sent(page, "preferences")).toEqual({ keepClock: true, closeToTray: true, minimiseToTray: true });
+  await expect.poll(() => sent(page, "preferences")).toEqual({ keepClock: true, closeToTray: true, minimiseToTray: true, keepBackups: null });
   await box(page, "Start with Windows").uncheck();
   await expect.poll(() => sent(page, "startWithWindows")).toBe(false);
   expect((await calls(page)).filter((c) => c === "set_clock")).toEqual([]);

@@ -7,10 +7,11 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use crate::apply::{ApplyError, KeyEdit, LIGHTING, SETTINGS, apply, forget_unfinished, in_effect};
-use crate::backup::read_keys;
+use crate::apply::{ApplyError, BACKUPS, KeyEdit, LIGHTING, SETTINGS, apply, forget_unfinished, in_effect, unfinished};
+use crate::backup::{prune, read_keys};
 use crate::device::{read_section, set_clock};
 use crate::keymap::Layer;
+use crate::preferences::Preferences;
 use crate::protocol::{self, Payload, Section};
 use crate::transport::{LinkError, Transport};
 
@@ -39,7 +40,7 @@ pub enum Request {
     Dismiss,
     Apply { edits: Vec<KeyEdit>, reply: Sender<Result<(), String>> },
     SetClock { reply: Sender<Result<(), String>> },
-    KeepClock(bool),
+    Preferences { preferences: Preferences, reply: Sender<Result<(), String>> },
 }
 
 /// What the keyboard held at the last complete read. `layers` are the codes in effect.
@@ -73,9 +74,8 @@ pub struct Worker<H: Host> {
     reread: bool,
     /// Lighting and settings are still to be read.
     late: bool,
-    /// Set the clock by itself, on connecting and every hour.
-    keep_clock: bool,
-    /// When to do that next. None: as soon as the keyboard is ready.
+    preferences: Preferences,
+    /// When to set a kept clock next. None: as soon as the keyboard is ready.
     clock_due: Option<Instant>,
     /// When to try a failed read again, which a kept clock needs.
     reread_due: Option<Instant>,
@@ -119,8 +119,8 @@ impl<H: Host> Transport for Watched<'_, H> {
 }
 
 impl<H: Host> Worker<H> {
-    pub fn new(host: H, dir: PathBuf, keep_clock: bool) -> Self {
-        Worker { host: Arc::new(host), dir, connection: Connection::Disconnected, snapshot: None, reread: false, late: false, keep_clock, clock_due: None, reread_due: None }
+    pub fn new(host: H, dir: PathBuf, preferences: Preferences) -> Self {
+        Worker { host: Arc::new(host), dir, connection: Connection::Disconnected, snapshot: None, reread: false, late: false, preferences, clock_due: None, reread_due: None }
     }
 
     pub fn connection(&self) -> &Connection {
@@ -246,6 +246,7 @@ impl<H: Host> Worker<H> {
                     s.programmed = programmed(&s.layers);
                     (s.lighting, s.settings) = (Some(lighting), Some(settings));
                 }
+                self.prune();
                 Ok(())
             }
             Err(e) => {
@@ -256,6 +257,16 @@ impl<H: Host> Worker<H> {
         };
         changed(self);
         result
+    }
+
+    /// Deletes the backups beyond the number the user wants.
+    fn prune(&self) {
+        // Until a save is finished, any backup may be needed.
+        if let Some(keep) = self.preferences.keep_backups
+            && unfinished(&self.dir).is_none()
+        {
+            prune(&self.dir.join(BACKUPS), keep);
+        }
     }
 
     /// Whether the keyboard may be changed now, or the reason why not.
@@ -286,7 +297,7 @@ impl<H: Host> Worker<H> {
     /// Sets the clock if that is wanted and due.
     fn sync_clock(&mut self, now: Instant) {
         // In the tray nobody sees that a read failed.
-        if self.keep_clock && matches!(self.connection, Connection::Failed { .. }) {
+        if self.preferences.keep_clock && matches!(self.connection, Connection::Failed { .. }) {
             self.reread |= now >= *self.reread_due.get_or_insert(now + SYNC_RETRY);
         } else {
             self.reread_due = None;
@@ -295,7 +306,7 @@ impl<H: Host> Worker<H> {
             self.clock_due = None;
         }
         let ready = self.connection == Connection::Ready && !self.late && !self.reread;
-        if !self.keep_clock || !ready || self.host.vendor_app_running() || self.clock_due.is_some_and(|due| now < due) {
+        if !self.preferences.keep_clock || !ready || self.host.vendor_app_running() || self.clock_due.is_some_and(|due| now < due) {
             return;
         }
         let wait = if self.set_clock().is_ok() { SYNC } else { SYNC_RETRY };
@@ -321,7 +332,11 @@ impl<H: Host> Worker<H> {
                 Ok(Request::SetClock { reply }) => {
                     let _ = reply.send(self.set_clock());
                 }
-                Ok(Request::KeepClock(on)) => self.keep_clock = on,
+                Ok(Request::Preferences { preferences, reply }) => {
+                    self.preferences = preferences;
+                    self.prune();
+                    let _ = reply.send(Ok(()));
+                }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -460,7 +475,7 @@ mod tests {
     fn plugged_in() -> (FakeHost, Worker<FakeHost>) {
         let host = FakeHost::default();
         host.0.lock().unwrap().plugged_in = true;
-        (host.clone(), Worker::new(host, folder(), false))
+        (host.clone(), Worker::new(host, folder(), Preferences::default()))
     }
 
     fn settle(w: &mut Worker<FakeHost>) -> Connection {
@@ -715,7 +730,7 @@ mod tests {
         let after = |minutes: u64| start + Duration::from_secs(minutes * 60);
         settle(&mut w);
         assert_eq!(synced(&host, &mut w, start), 0, "not asked for");
-        w.keep_clock = true;
+        w.preferences.keep_clock = true;
         assert_eq!(synced(&host, &mut w, start), 1);
         assert_eq!(synced(&host, &mut w, after(59)), 0);
         assert_eq!(synced(&host, &mut w, after(61)), 1);
@@ -730,7 +745,7 @@ mod tests {
     #[test]
     fn a_kept_clock_waits_for_the_first_read_and_for_qk_config() {
         let (host, mut w) = plugged_in();
-        w.keep_clock = true;
+        w.preferences.keep_clock = true;
         let now = Instant::now();
         w.tick();
         w.tick();
@@ -747,7 +762,7 @@ mod tests {
     #[test]
     fn a_failed_sync_is_tried_again_after_minutes() {
         let (host, mut w) = plugged_in();
-        w.keep_clock = true;
+        w.preferences.keep_clock = true;
         let start = Instant::now();
         let after = |minutes: u64| start + Duration::from_secs(minutes * 60);
         settle(&mut w);
@@ -770,13 +785,51 @@ mod tests {
         w.sync_clock(start);
         w.sync_clock(after(6));
         assert!(matches!(settle(&mut w), Connection::Failed { .. }), "left to the user");
-        w.keep_clock = true;
+        w.preferences.keep_clock = true;
         w.sync_clock(after(7));
         w.sync_clock(after(11));
         assert!(matches!(settle(&mut w), Connection::Failed { .. }), "too soon");
         w.sync_clock(after(13));
         assert_eq!(settle(&mut w), Connection::Ready);
         assert_eq!(synced(&host, &mut w, after(13)), 1);
+    }
+
+    /// A keyboard, a limit of two, and three old backups.
+    fn with_old_backups() -> (FakeHost, Worker<FakeHost>, PathBuf) {
+        let (host, mut w) = plugged_in();
+        settle(&mut w);
+        w.preferences.keep_backups = Some(2);
+        let dir = w.dir.join(crate::apply::BACKUPS);
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in 1..=3 {
+            std::fs::write(dir.join(format!("qk100-{n}-0.json")), "{}").unwrap();
+        }
+        (host, w, dir)
+    }
+
+    #[test]
+    fn a_good_save_deletes_the_oldest_backups() {
+        let (_, mut w, dir) = with_old_backups();
+        w.apply(&[VOLUME], &mut |_| ()).unwrap();
+        let left = crate::backup::list(&dir);
+        assert_eq!((left.len(), left[1].created), (2, 3));
+        std::fs::remove_dir_all(&w.dir).unwrap();
+    }
+
+    #[test]
+    fn no_backup_is_deleted_while_a_save_is_unfinished() {
+        let (host, mut w, dir) = with_old_backups();
+        let mut trial = SimTransport::new();
+        crate::backup::capture(&mut trial).unwrap();
+        host.0.lock().unwrap().fault_after = Some(trial.sent.len() as u32 + 3);
+        assert!(w.apply(&[VOLUME], &mut |_| ()).is_err());
+        assert!(crate::apply::unfinished(&w.dir).is_some());
+        w.prune();
+        assert_eq!(crate::backup::list(&dir).len(), 4);
+        w.dismiss();
+        w.prune();
+        assert_eq!(crate::backup::list(&dir).len(), 2);
+        std::fs::remove_dir_all(&w.dir).unwrap();
     }
 
     #[test]

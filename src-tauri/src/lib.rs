@@ -184,11 +184,25 @@ fn get_options(shared: State<Shared>) -> Options {
 
 #[tauri::command(async)]
 fn set_preferences(shared: State<Shared>, preferences: Preferences) -> Result<(), String> {
-    let mut current = shared.preferences.lock().unwrap();
-    preferences::save(&shared.dir, &preferences).map_err(|e| format!("This choice could not be saved: {e}"))?;
-    let _ = shared.requests.send(Request::KeepClock(preferences.keep_clock));
-    *current = preferences;
-    Ok(())
+    if preferences.keep_backups.is_some_and(|n| !(1..=999).contains(&n)) {
+        return Err("Keep between 1 and 999 backups.".into());
+    }
+    {
+        let mut current = shared.preferences.lock().unwrap();
+        preferences::save(&shared.dir, &preferences).map_err(|e| format!("This choice could not be saved: {e}"))?;
+        *current = preferences.clone();
+    }
+    ask(&shared, |reply| Request::Preferences { preferences, reply })
+}
+
+/// Shows the backups in File Explorer.
+#[tauri::command(async)]
+fn open_backups(shared: State<Shared>) -> Result<(), String> {
+    let dir = shared.dir.join(BACKUPS);
+    std::fs::create_dir_all(&dir)
+        .and_then(|()| std::process::Command::new("explorer.exe").arg(&dir).spawn())
+        .map(drop)
+        .map_err(|e| format!("The backup folder could not be opened: {e}"))
 }
 
 #[tauri::command(async)]
@@ -245,6 +259,7 @@ pub fn run() {
             take_notice,
             get_options,
             set_preferences,
+            open_backups,
             set_start_with_windows,
         ])
         .on_window_event(|window, event| {
@@ -261,11 +276,10 @@ pub fn run() {
             let (sender, requests) = channel();
             let dir = app.path().app_data_dir()?;
             let preferences = preferences::load(&dir);
-            let keep_clock = preferences.keep_clock;
             app.manage(Shared {
                 state: Mutex::new(AppState { connection: Connection::Disconnected, snapshot: None }),
                 requests: sender,
-                preferences: Mutex::new(preferences),
+                preferences: Mutex::new(preferences.clone()),
                 page_alive: AtomicBool::new(false),
                 notice: Mutex::new(None),
                 tray: AtomicBool::new(false),
@@ -273,7 +287,7 @@ pub fn run() {
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                Worker::new(ThisPc, dir, keep_clock).run(requests, |w| {
+                Worker::new(ThisPc, dir, preferences).run(requests, |w| {
                     let state = AppState {
                         connection: w.connection().clone(),
                         snapshot: w.snapshot().cloned(),

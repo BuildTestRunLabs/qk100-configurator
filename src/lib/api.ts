@@ -18,6 +18,7 @@ export interface BackupInfo {
   file: string;
   /** Milliseconds since 1970. */
   created: number;
+  bytes: number;
 }
 
 export interface Snapshot {
@@ -51,6 +52,8 @@ export const refresh = () => invoke<void>("refresh");
 export const applyKeys = (edits: KeyEdit[]) => invoke<void>("apply_keys", { edits });
 export const getFactory = () => invoke<number[][]>("get_factory");
 export const listBackups = () => invoke<BackupInfo[]>("list_backups");
+/** Shows the backups in File Explorer. */
+export const openBackups = () => invoke<void>("open_backups");
 /** Four key layers, then lighting and settings. */
 export const loadBackup = (file: string) => invoke<number[][]>("load_backup", { file });
 /** The changes a save did not finish. Until the next save, the keys from before are shown as saved. */
@@ -63,6 +66,8 @@ export interface Preferences {
   keepClock: boolean;
   closeToTray: boolean;
   minimiseToTray: boolean;
+  /** How many backups to keep, 1 to 999. Null: all. */
+  keepBackups: number | null;
 }
 export interface Options extends Preferences {
   startWithWindows: boolean;

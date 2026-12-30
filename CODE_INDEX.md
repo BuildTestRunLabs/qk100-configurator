@@ -70,6 +70,7 @@ Transactions with the keyboard.
 | `save`, `load` | JSON file; `load` checks sizes |
 | `write_json` | Writes a whole file or leaves the old one |
 | `list`, `load_named` | Backups offered to the user; only listed names can be loaded |
+| `prune` | Deletes the oldest beyond a number, never the newest |
 
 ## src-tauri/src/apply.rs
 | Symbol | Purpose |
@@ -91,6 +92,7 @@ The only owner of the keyboard. Runs on its own thread.
 | `Worker::tick` | One poll: vendor app, presence, then read |
 | `Worker::apply` | Save edits, report progress, update the snapshot |
 | `Worker::set_clock`, `writable` | Set the clock; the checks before any change |
+| `Worker::prune` | Applies the backup limit after a good save or a new limit; not while a save is unfinished |
 | `Worker::sync_clock` | Sets the clock on connecting and hourly, if wanted; tries a failed sync or read again after 5 minutes |
 | `Request`, `Worker::run` | Poll loop that serves read and save requests |
 | `read_all` | `read_keys` turned into a `Snapshot` with effective layers |
@@ -103,7 +105,7 @@ The only owner of the keyboard. Runs on its own thread.
 Start with Windows, kept only in the registry: `enabled`, `set`, `update_path`.
 
 ## src-tauri/src/preferences.rs
-`Preferences` (clock sync, tray choices) with `load` and `save`, in `preferences.json`.
+`Preferences` (clock sync, tray choices, backups to keep) with `load` and `save`, in `preferences.json`.
 
 ## src-tauri/src/lib.rs
 Tauri setup, the commands, the `state` event, minimising to the tray, and staying alive without a window.
@@ -148,6 +150,9 @@ The two pages. They show draft bytes and report edits; the clock row acts at onc
 
 ## src/lib/AppOptions.svelte
 Tray and start-with-Windows choices on the Settings page; they work without a keyboard.
+
+## src/lib/BackupOptions.svelte
+How many backups to keep, their number and size, and the button for their folder. `setKeepBackups` in `App.svelte` asks before any are deleted.
 
 ## src/lib/api.ts
 Types shared with Rust (checked by `state.fixture.ts`), one function per command, and `watchState` (current state, then every change).

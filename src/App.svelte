@@ -10,7 +10,9 @@
     getLayout,
     getOptions,
     getUnfinished,
+    listBackups,
     loadBackup,
+    openBackups,
     pageAlive,
     quit,
     refresh,
@@ -22,12 +24,14 @@
     watchState,
     watchTray,
     type AppState,
+    type BackupInfo,
     type KeyEdit,
     type KeyShape,
     type Options,
     type Snapshot,
   } from "./lib/api";
   import AppOptions from "./lib/AppOptions.svelte";
+  import BackupOptions from "./lib/BackupOptions.svelte";
   import Backups from "./lib/Backups.svelte";
   import ChangeBar from "./lib/ChangeBar.svelte";
   import Confirm from "./lib/Confirm.svelte";
@@ -74,6 +78,8 @@
   let test = $state.raw<{ held: ReadonlySet<number>; seen: ReadonlySet<number> }>({ held: new Set(), seen: new Set() });
   let saving = $state(false);
   let options = $state.raw<Options | null>(null);
+  /** For the Settings page. */
+  let backups = $state.raw<BackupInfo[] | null>(null);
   /** The user closed the window during a save. */
   let closing = false;
   let settingClock = false;
@@ -143,12 +149,37 @@
   async function setOption(change: Partial<Options>) {
     const before = options!;
     options = { ...before, ...change };
-    const { keepClock, closeToTray, minimiseToTray, startWithWindows } = options;
+    const { keepClock, closeToTray, minimiseToTray, keepBackups, startWithWindows } = options;
     try {
-      if (change.startWithWindows === undefined) await setPreferences({ keepClock, closeToTray, minimiseToTray });
+      if (change.startWithWindows === undefined) await setPreferences({ keepClock, closeToTray, minimiseToTray, keepBackups });
       else await setStartWithWindows(startWithWindows);
     } catch (reason) {
       options = before;
+      message = { text: String(reason), failed: true };
+    }
+  }
+
+  const countBackups = () => listBackups().then((b) => (backups = b));
+  $effect(() => {
+    if (page === "Settings" && !saving) countBackups();
+  });
+
+  function setKeepBackups(keepBackups: number | null) {
+    const extra = keepBackups === null ? 0 : backups!.length - keepBackups;
+    const set = () => setOption({ keepBackups }).then(countBackups);
+    if (extra <= 0) return set();
+    question = {
+      title: "Delete old backups?",
+      lines: [`The ${extra === 1 ? "oldest" : `${extra} oldest`} of ${backups!.length} backups will be deleted now. This cannot be undone.`],
+      action: extra === 1 ? "Delete 1 backup" : `Delete ${extra} backups`,
+      onaction: set,
+    };
+  }
+
+  async function openFolder() {
+    try {
+      await openBackups();
+    } catch (reason) {
       message = { text: String(reason), failed: true };
     }
   }
@@ -471,7 +502,17 @@
           : "Your keys appear here once the keyboard has been read."}
       </p>
     {/if}
-    {#if page === "Settings" && options}<AppOptions {options} onoption={setOption} />{/if}
+    {#if page === "Settings" && options}
+      <BackupOptions
+        {backups}
+        keep={options.keepBackups}
+        asking={question !== null}
+        disabled={saving || unfinished !== null}
+        onkeep={setKeepBackups}
+        onopen={openFolder}
+      />
+      <AppOptions {options} onoption={setOption} />
+    {/if}
   </main>
 
   <div class="notices">

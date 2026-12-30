@@ -85,6 +85,7 @@ pub fn load(path: &Path) -> io::Result<Backup> {
 pub struct BackupInfo {
     pub file: String,
     pub created: u64,
+    pub bytes: u64,
 }
 
 /// Newest first. A missing folder is an empty list.
@@ -93,13 +94,22 @@ pub fn list(dir: &Path) -> Vec<BackupInfo> {
         .into_iter()
         .flatten()
         .filter_map(|entry| {
-            let file = entry.ok()?.file_name().into_string().ok()?;
+            let entry = entry.ok()?;
+            let file = entry.file_name().into_string().ok()?;
             let created = file.strip_prefix("qk100-")?.strip_suffix(".json")?.split('-').next()?.parse().ok()?;
-            Some(BackupInfo { file, created })
+            Some(BackupInfo { file, created, bytes: entry.metadata().ok()?.len() })
         })
         .collect();
     all.sort_by(|a, b| (b.created, &b.file).cmp(&(a.created, &a.file)));
     all
+}
+
+/// Deletes the oldest backups until `keep` are left, but never the newest one.
+pub fn prune(dir: &Path, keep: u16) {
+    for old in list(dir).iter().skip(keep.max(1).into()) {
+        // One that cannot be deleted now is tried again after the next save.
+        let _ = fs::remove_file(dir.join(&old.file));
+    }
 }
 
 /// Loads a file that `list` offers. Any other name, such as a path, is not found.
@@ -166,6 +176,28 @@ mod tests {
         assert_eq!(list(&dir).iter().map(|b| b.created).collect::<Vec<_>>(), [3000, 2000, 1000]);
         assert_eq!(load_named(&dir, &list(&dir)[0].file).unwrap().created, 3000);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn prune_keeps_the_newest_and_other_files() {
+        let mut backup = capture(&mut SimTransport::new()).unwrap();
+        let dir = folder("prune");
+        prune(&dir, 2);
+        for created in [1000, 3000, 2000, 900] {
+            backup.created = created;
+            save(&dir, &backup).unwrap();
+        }
+        fs::write(dir.join("notes.txt"), "").unwrap();
+        let left = || list(&dir).iter().map(|b| b.created).collect::<Vec<_>>();
+        assert!(list(&dir).iter().all(|b| b.bytes > 1000));
+        prune(&dir, 9);
+        assert_eq!(left().len(), 4);
+        prune(&dir, 2);
+        assert_eq!(left(), [3000, 2000]);
+        prune(&dir, 0);
+        assert_eq!(left(), [3000]);
+        assert!(dir.join("notes.txt").exists());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
