@@ -26,7 +26,7 @@
 <fieldset class="rows" {disabled}>
   <legend class="hidden">Settings</legend>
   {#each choices as { name, position, options }}
-    <div class="row" role="radiogroup" aria-label={name}>
+    <div class="row" role="radiogroup" aria-label={name} aria-describedby={position === SLEEP ? "sleep-hint" : undefined}>
       <span class="name" aria-hidden="true">{name}</span>
       {#each options as option, value}
         <label class="chip">
@@ -38,6 +38,9 @@
           /><span>{option}</span>
         </label>
       {/each}
+      {#if position === SLEEP}
+        <span class="note" id="sleep-hint">Wireless only, not on the cable</span>
+      {/if}
     </div>
   {/each}
 </fieldset>
@@ -62,3 +65,9 @@
   The clock is set at once, without Apply. "Sync automatically" sets it each time the keyboard connects and every hour while this app is
   running, also in the tray.
 </p>
+
+<style>
+  .note {
+    color: var(--muted);
+  }
+</style>

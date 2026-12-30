@@ -128,7 +128,7 @@ A UI test must cover each rule, including pressing Esc on every pop-up while the
 
 ### Settings
 
-- Sleep after 1, 2, 5 or 10 minutes, clock, 12/24-hour, date order. No key response level: the firmware does not appear to use the value.
+- Sleep after 1, 2, 5 or 10 minutes (wireless only), clock, 12/24-hour, date order. No key response level: the firmware does not appear to use the value.
 - Clock sync is off at first. When on, it runs on connect and hourly while the app is running, also in the tray; a failed sync is tried again after 5 minutes. It must not change the sleep or response settings (see 5.5).
 - Close to the tray (on), minimise to the tray (off), start with Windows (off), as in SockWatch. Without a tray icon, closing quits. In the tray the window is let go of to free its memory, unless it holds unsaved changes or a save is running; then it is only hidden. Unsaved changes are also kept on disk, for a shutdown.
 - Backups to keep: all (default) or the newest 1 to 999. Deletes after a good save, never the newest, never while a save is unfinished, and asks before a new number deletes any.

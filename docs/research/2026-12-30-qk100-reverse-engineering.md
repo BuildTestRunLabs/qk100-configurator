@@ -135,6 +135,9 @@ Found on 2026-12-30 while planning the lighting stage. Corrects design sections 
 | Lighting byte 11, direction | Copied to memory (`3460`). No code that reads it was found | I |
 | Brightness and speed | The keyboard's own keys stay within 1 to 5 | O |
 | Settings byte 6, sleep | 0, 1, 2, 3 count down from 600, 1200, 3000, 6000. Any other value becomes 1 (`3C3C`). QK Config's texts are 1, 2, 5 and 10 min, which fits ten counts a second | O, minutes I |
+| When sleep counts | Only in the wireless modes. The main loop (`07F2`) runs the countdown (`01CC`) when the mode byte `200000DE` is not 0. In mode 0 it runs `02AA` instead, which sleeps on a USB suspend flag, and `3C3C` leaves the countdown alone | O |
+| Mode byte `200000DE` | 0 = USB cable, 1 and 2 = the wireless modes. Packets to the wireless chip are skipped in mode 0 (`3CD6`) | I |
+| Flag `20000051` | Also stops the countdown in the wireless modes. Nothing that sets it was found, so whether charging stops sleep is not known | O, meaning open |
 | "No sleep" | QK Config has the text. This firmware has no such value | O |
 | Settings byte 8, key response | Stored and loaded. No code that reads it was found | I |
 | Settings bytes 9 and 10 | Time format and date order. Which value means which needs a look | I |

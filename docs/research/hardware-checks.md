@@ -111,6 +111,8 @@ Done by the user in the release build, who reported "all good and working". The 
 | Lighting saves from the app | At least 17. Every effect, and brightness 1, 2 and 4. Each was read back by the app |
 | Start time with the late read of lighting and settings | Keys after 1.0 s (first start 1.7 s), lighting and settings 0.35 s later |
 | Smoothness | Transitions are not very smooth, seen at brightness 1 and speed 3. Fixed in the firmware |
-| Settings (sleep, time format, date order) | Not proven: no settings save appears in the backups |
+| Settings saves | Sleep 1 minute and Day/month were saved from the app: five later backups, read from the keyboard, hold them |
+| Sleep on the cable | The screen stayed on for more than the 1 minute chosen (reported by the user). Expected: the firmware counts down only in the wireless modes |
+| Sleep over Bluetooth or the receiver | Not tested |
 | Clock | First try reported a refusal although the time was set. After the fix (wait while byte 3 is `00`) accepted 3 of 3; the user confirmed time, date and weekday, and that the screen stayed on its page |
 | Not reported one by one | Speed 1 and 5, brightness 5, effect after a replug, Fn+V on Scan, Num Lock side of the bar |
