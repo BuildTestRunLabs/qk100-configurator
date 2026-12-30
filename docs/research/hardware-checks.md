@@ -27,3 +27,14 @@ Settings bytes 6 to 8 are exactly the fixed values QK Config's clock sync writes
 Killing a read partway and starting another, 3 tries: the next read succeeded every time with identical data. Two of the three needed the 2.2 second recovery.
 
 Not checked yet: every write, clock, screen upload, and which effect number has which name.
+
+## First writes, 2026-12-30, firmware 1.27
+
+| Check | Expected | Result |
+|---|---|---|
+| `probe set 3 1 04 --yes` | Written and verified by reading back | Pass, first try |
+| Read all sections after it | Only layer 3 differs; position 1 is `04`, byte 191 is `A5` | Pass |
+| `probe restore <backup>` | Only layer 3 written | Pass |
+| Read all sections after it | All 7 equal the backup | Pass |
+
+Not checked yet: whether a key on a layer in use takes effect, and whether it survives a replug.
