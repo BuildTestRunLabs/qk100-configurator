@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::apply::{ApplyError, KeyEdit, LIGHTING, SETTINGS, apply, forget_unfinished, in_effect};
 use crate::backup::read_keys;
-use crate::device::read_section;
+use crate::device::{read_section, set_clock};
 use crate::keymap::Layer;
 use crate::protocol::{self, Payload, Section};
 use crate::transport::{LinkError, Transport};
@@ -34,6 +34,7 @@ pub enum Request {
     Refresh,
     Dismiss,
     Apply { edits: Vec<KeyEdit>, reply: Sender<Result<(), String>> },
+    SetClock { reply: Sender<Result<(), String>> },
 }
 
 /// What the keyboard held at the last complete read. `layers` are the codes in effect.
@@ -53,6 +54,8 @@ pub trait Host: Send + Sync {
     fn vendor_app_running(&self) -> bool;
     fn present(&self) -> bool;
     fn open(&self) -> Result<Box<dyn Transport>, LinkError>;
+    /// The clock packet for the present time.
+    fn clock(&self) -> Payload;
 }
 
 pub struct Worker<H: Host> {
@@ -212,15 +215,7 @@ impl<H: Host> Worker<H> {
 
     /// Saves edits to the keyboard. `changed` is called whenever the UI should be told.
     pub fn apply(&mut self, edits: &[KeyEdit], changed: &mut dyn FnMut(&Self)) -> Result<(), String> {
-        if self.snapshot.as_ref().is_some_and(|s| !s.writable) {
-            return Err(ApplyError::Unsupported.to_string());
-        }
-        if self.host.vendor_app_running() {
-            return Err(ApplyError::Stopped(None).to_string());
-        }
-        if self.connection != Connection::Ready {
-            return Err("The keyboard is not ready. Wait until it is connected, then apply again.".into());
-        }
+        self.writable()?;
         let host = self.host.clone();
         let dir = self.dir.clone();
         let result = match host.open() {
@@ -252,6 +247,30 @@ impl<H: Host> Worker<H> {
         result
     }
 
+    /// Whether the keyboard may be changed now, or the reason why not.
+    fn writable(&self) -> Result<(), String> {
+        if self.snapshot.as_ref().is_some_and(|s| !s.writable) {
+            return Err(ApplyError::Unsupported.to_string());
+        }
+        if self.host.vendor_app_running() {
+            return Err(ApplyError::Stopped(None).to_string());
+        }
+        if self.connection != Connection::Ready {
+            return Err("The keyboard is not ready. Wait until it is connected, then try again.".into());
+        }
+        Ok(())
+    }
+
+    pub fn set_clock(&mut self) -> Result<(), String> {
+        self.writable()?;
+        let result = self.host.open().and_then(|mut t| set_clock(t.as_mut(), &|| self.host.clock()));
+        result.map_err(|e| match e {
+            LinkError::Disconnected => "The keyboard was unplugged before its clock was set.".into(),
+            LinkError::Unopenable => "The keyboard cannot be opened. Close other keyboard software, then try again.".into(),
+            _ => "The keyboard did not accept the time. Try again.".into(),
+        })
+    }
+
     /// Polls and serves requests until every sender is gone.
     pub fn run(mut self, requests: Receiver<Request>, mut changed: impl FnMut(&Self)) {
         loop {
@@ -266,6 +285,9 @@ impl<H: Host> Worker<H> {
                 Ok(Request::Apply { edits, reply }) => {
                     // The window may have gone; the save is done either way.
                     let _ = reply.send(self.apply(&edits, &mut changed));
+                }
+                Ok(Request::SetClock { reply }) => {
+                    let _ = reply.send(self.set_clock());
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -380,6 +402,9 @@ mod tests {
                 sim.fault = Some(Fault::Reject(u32::MAX));
             }
             Ok(Box::new(Spy(sim, self.0.clone())))
+        }
+        fn clock(&self) -> Payload {
+            protocol::clock(2026, 12, 30, 14, 5, 9, 3)
         }
     }
 
@@ -598,6 +623,35 @@ mod tests {
         assert_eq!((s.layers[1][13], s.programmed[1]), (0xB9, true));
         assert_eq!(host.0.lock().unwrap().layers.unwrap()[1][13], 0xB9);
         assert_eq!(w.tick(), None);
+    }
+
+    #[test]
+    fn sets_the_clock() {
+        let (host, mut w) = plugged_in();
+        settle(&mut w);
+        host.0.lock().unwrap().ops.clear();
+        assert_eq!(w.set_clock(), Ok(()));
+        assert_eq!(host.0.lock().unwrap().ops, [0x18, 0x28, 0x02]);
+        assert_eq!(w.connection(), &Connection::Ready);
+    }
+
+    #[test]
+    fn the_clock_needs_a_ready_and_supported_keyboard() {
+        let (host, mut w) = plugged_in();
+        assert!(w.set_clock().unwrap_err().contains("not ready"));
+        settle(&mut w);
+        host.0.lock().unwrap().vendor_app = true;
+        assert!(w.set_clock().unwrap_err().contains("Close QK Config"));
+        host.0.lock().unwrap().vendor_app = false;
+        host.0.lock().unwrap().refuse = true;
+        assert!(w.set_clock().unwrap_err().contains("did not accept the time"));
+
+        let (host, mut w) = plugged_in();
+        host.0.lock().unwrap().revision = Some(0x0126);
+        settle(&mut w);
+        host.0.lock().unwrap().ops.clear();
+        assert!(w.set_clock().unwrap_err().contains("not supported"));
+        assert!(host.0.lock().unwrap().ops.is_empty());
     }
 
     #[test]

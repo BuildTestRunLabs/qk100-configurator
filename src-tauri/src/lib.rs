@@ -30,6 +30,9 @@ impl Host for ThisPc {
     fn present(&self) -> bool {
         transport::keyboard_present()
     }
+    fn clock(&self) -> protocol::Payload {
+        transport::pc_clock()
+    }
     fn open(&self) -> Result<Box<dyn Transport>, LinkError> {
         Ok(Box::new(HidTransport::open()?))
     }
@@ -68,10 +71,21 @@ fn refresh(shared: State<Shared>) {
 /// Returns once the edits are on the keyboard, or with the reason they are not.
 #[tauri::command(async)]
 fn apply_keys(shared: State<Shared>, edits: Vec<KeyEdit>) -> Result<(), String> {
+    ask(&shared, |reply| Request::Apply { edits, reply })
+}
+
+/// Returns once the keyboard's clock shows this PC's time, or with the reason it does not.
+#[tauri::command(async)]
+fn set_clock(shared: State<Shared>) -> Result<(), String> {
+    ask(&shared, |reply| Request::SetClock { reply })
+}
+
+/// Sends a request to the worker and waits for its answer.
+fn ask(shared: &Shared, request: impl FnOnce(Sender<Result<(), String>>) -> Request) -> Result<(), String> {
     let (reply, result) = channel();
-    let closed = |_| "The app is closing.".to_string();
-    shared.requests.send(Request::Apply { edits, reply }).map_err(|_| closed(()))?;
-    result.recv().map_err(|_| closed(()))?
+    let closed = "The app is closing.";
+    shared.requests.send(request(reply)).map_err(|_| closed)?;
+    result.recv().map_err(|_| closed)?
 }
 
 #[tauri::command]
@@ -139,6 +153,7 @@ pub fn run() {
             get_layout,
             refresh,
             apply_keys,
+            set_clock,
             get_factory,
             list_backups,
             load_backup,

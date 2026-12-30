@@ -90,6 +90,7 @@ The only owner of the keyboard. Runs on its own thread.
 | `Watched` | The link during a read; ends it when QK Config opens or the cable is pulled |
 | `Worker::tick` | One poll: vendor app, presence, then read |
 | `Worker::apply` | Save edits, report progress, update the snapshot |
+| `Worker::set_clock`, `writable` | Set the clock; the checks before any change |
 | `Request`, `Worker::run` | Poll loop that serves read and save requests |
 | `read_all` | `read_keys` turned into a `Snapshot` with effective layers |
 | `Worker::read_late` | Lighting and settings, read just after the keys are shown |
