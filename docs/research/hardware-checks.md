@@ -1,6 +1,6 @@
 # Hardware Checks
 
-Results from a real QK100 on firmware 1.27. Commands are run with `src-tauri/src/bin/probe.rs`.
+Results from a real QK100 on firmware 1.27. Commands are run with `src-tauri/examples/probe.rs`.
 
 ## 2026-12-30: read only
 

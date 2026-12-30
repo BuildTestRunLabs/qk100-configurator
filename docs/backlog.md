@@ -4,10 +4,10 @@ Wanted, not built yet. Remove an item when it ships.
 
 ## Download from GitHub Releases
 
-- Offer a ready-made app, so people do not have to clone and build. The repository must be public for others to download it.
-- Files: the single `.exe`, an installer for PCs without WebView2, and SHA-256 checksums.
-- The app is not signed. Say so in the README and the release notes, and explain the Windows SmartScreen warning and how to compare the checksum.
-- Test both on a clean Windows 11 PC, and on Windows 10 before claiming support.
+- `scripts/release.ps1` builds the files, and `docs/releases/0.1.0.md` is the text for the release page. Not published yet: the repository must be public for others to download it.
+- Before publishing: include the licence notices of the open source code inside the app.
+- Before publishing: test both files on a clean Windows 11 PC, and on Windows 10 before claiming support.
+- When publishing: link the download in the README and explain the Windows SmartScreen warning there too.
 
 ## Clock
 

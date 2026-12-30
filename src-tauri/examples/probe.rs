@@ -1,4 +1,4 @@
-//! Command-line hardware checks.
+//! Command-line hardware checks. An example, not a program in `src/bin`, so that the installer does not include it.
 
 use std::error::Error;
 use std::path::Path;

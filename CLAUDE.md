@@ -62,8 +62,9 @@ cargo test --manifest-path src-tauri/Cargo.toml        # Rust tests
 cargo test --manifest-path src-tauri/Cargo.toml keymap # one module
 npm test                                               # UI unit tests
 npm run e2e                                            # UI browser tests
-cargo run --manifest-path src-tauri/Cargo.toml --bin probe -- read    # read the real keyboard
-cargo run --manifest-path src-tauri/Cargo.toml --bin probe -- backup  # save it under hardware/backups
+pwsh scripts/release.ps1                               # release files in target/release-files; use this, not a plain build, for anything shared
+cargo run --manifest-path src-tauri/Cargo.toml --example probe -- read    # read the real keyboard
+cargo run --manifest-path src-tauri/Cargo.toml --example probe -- backup  # save it under hardware/backups
 ```
 
 ## Architecture Summary

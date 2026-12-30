@@ -44,7 +44,7 @@ Finding, opening and talking to a real keyboard.
 
 `claim` in `transport.rs` is a named Windows mutex held by the app or `probe`, so only one of them uses the keyboard. `show_running_copy` in `lib.rs` handles a second start.
 
-## src-tauri/src/bin/probe.rs
+## src-tauri/examples/probe.rs
 Hardware checks from the command line: `read`, `backup`, `set` (needs a matching backup and `--yes`), `light`, `setting` and `clock` (need `--yes`; the first two save through `apply`), `restore` (key layers only, saves a backup first, needs `--yes`). `open` stops on any other model or firmware.
 
 ## src-tauri/src/sim.rs
@@ -174,3 +174,6 @@ Window layout, the draft, and the save flow: `pick` and `reset` edit the draft, 
 
 ## e2e/
 `app.ts` is the stand-in for the Rust side and shared helpers. The `*.spec.ts` files are browser tests, including contrast and overflow checks.
+
+## scripts/release.ps1
+Builds the release files into `target/release-files`: the app, the installer and their checksums. It takes the user name out of the source paths Rust writes into the app, and stops if the name is still found. Publishes nothing.
