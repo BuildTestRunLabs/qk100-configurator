@@ -9,7 +9,7 @@ Change what your keys do, set the light bar, and set the keyboard's clock and sl
   <img alt="The Keys page: a drawing of the keyboard with F12 changed to volume up" src="docs/images/keys-light.png">
 </picture>
 
-> **Unofficial.** Not made or approved by the makers of the QK100 or QK Config. Use it at your own risk.
+> **Unofficial.** Not made or approved by Qwertykeys, who make the QK100. Use it at your own risk. For their guide, software and firmware, see [Official Qwertykeys links](#official-qwertykeys-links).
 
 ## Will it work with my keyboard?
 
@@ -101,6 +101,16 @@ The app is a single file, `src-tauri\target\release\qk100-configurator.exe`. Put
 | "Close QK Config to continue" | Close QK Config, also from the tray. Two apps must not talk to the keyboard at once |
 | You can look but not change | Your firmware is not 1.27 |
 | A key does the wrong thing | Open **Restore**, pick a backup or **Restore default keys**, then press **Apply** |
+
+## Official Qwertykeys links
+
+| Link | For |
+|---|---|
+| [QK100 Wireless PCB Guide](https://qwertykeys.notion.site/QK100-Wireless-PCB-Guide-2a172f718bf14d1b8e8679b5f12a96a7) | Official documentation and downloads |
+| [Firmware page](https://www.qwertykeys.com/pages/fw) | Official firmware |
+| [Qwertykeys Discord](https://discord.com/invite/qwertykeys) | Their community |
+
+Please report problems with this app here on GitHub, not to Qwertykeys.
 
 ## For developers
 
