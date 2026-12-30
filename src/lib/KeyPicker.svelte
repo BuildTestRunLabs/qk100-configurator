@@ -119,7 +119,7 @@
   .problem {
     margin: 0;
   }
-  button[aria-pressed="true"] {
+  button[aria-pressed="true"]:enabled {
     border-color: var(--accent);
     background: var(--accent);
     color: var(--on-accent);

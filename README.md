@@ -1,0 +1,123 @@
+# QK100 Configurator
+
+**A clean, fast Windows app for setting up the QK100 tri-mode keyboard.**
+
+Change what your keys do, set the light bar, and set the keyboard's clock and sleep time. It is a free replacement for QK Config, for people who own a QK100 and want an app that is sharp, quick and hard to break things with.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/keys-dark.png">
+  <img alt="The Keys page: a drawing of the keyboard with F12 changed to volume up" src="docs/images/keys-light.png">
+</picture>
+
+> **Unofficial.** Not made or approved by the makers of the QK100 or QK Config. Use it at your own risk.
+
+## Will it work with my keyboard?
+
+| You need | Details |
+|---|---|
+| Keyboard | QK100 tri-mode, the one with the small screen |
+| Firmware | 1.27. With any other version the app shows your keys but will not change anything |
+| Connection | The USB cable. Your saved changes stay on the keyboard, but the app cannot connect over Bluetooth or 2.4 GHz |
+| PC | Windows 11, 64-bit. Windows 10 has not been tested |
+
+## How it works
+
+| Step | What happens |
+|---|---|
+| 1. Connect | Close QK Config and plug in the cable. The app reads what is on the keyboard |
+| 2. Change | Click a key or a setting. Nothing is sent yet, and you can undo everything |
+| 3. Apply | The app saves a backup, writes only what changed, and reads it back to check |
+
+## What you can do
+
+### Keys
+- Change any key on four layers, including the Fn layer.
+- Find a function by searching, or press **Record** and type the key you want.
+- Set up media keys in one click: hold Fn with F7 to F12, or switch the whole row with Fn+Esc.
+- Try out every key with **Key test**, which changes nothing.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/media-dark.png">
+  <img alt="The media key choices: none, hold Fn, or a Fn and Esc switch" src="docs/images/media-light.png">
+</picture>
+
+### Light bar
+- Six effects: Wave, Breathe, Cycle, Bright, Scan and Off.
+- Set colour, brightness and speed where the effect uses them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/light-bar-dark.png">
+  <img alt="The Light bar page with the Wave effect in purple" src="docs/images/light-bar-light.png">
+</picture>
+
+### Settings and clock
+- Choose the sleep time, 12 or 24 hour time, and the date order.
+- Set the clock from your PC once, or keep it in step while the app is open.
+- This page is new and has not been confirmed on a real keyboard yet. Keys and the light bar have.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.png">
+  <img alt="The Settings page with sleep time, time format, date and clock" src="docs/images/settings-light.png">
+</picture>
+
+### Safety and privacy
+- Every Apply makes a backup first. **Restore** brings back a backup or the default keys.
+- If the cable comes out during a save, the app offers to finish the save or put back what was there.
+- It warns you before a change that could leave you without a key you need.
+- It never changes the keyboard's firmware.
+- It has no account, no tracking and no internet access.
+
+## What it cannot do
+
+- Record macros or change the pictures on the screen. Use QK Config for those, but not at the same time as this app.
+- Light the keys. The QK100 has six lights in the bar above the screen, and none under the keys.
+- Show several colours of your choice. The keyboard stores one colour, and "Many colours" is a set built into it.
+- Change the white Caps Lock and Num Lock lights, or smooth out the effects. Both are fixed in the keyboard.
+- Show changes you made to the lights with the keyboard's own keys. The keyboard does not report them.
+
+## Get the app
+
+There is no ready-made download yet, so you build it yourself. You need [Git](https://git-scm.com), [Node.js](https://nodejs.org) 24, [Rust](https://rustup.rs) 1.100 or newer, and the "Desktop development with C++" part of the [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/).
+
+```powershell
+git clone https://github.com/BuildTestRunLabs/qk100-configurator.git
+cd qk100-configurator
+npm ci
+npm run tauri build -- --no-bundle
+```
+
+The app is a single file, `src-tauri\target\release\qk100-configurator.exe`. Put it where you like and open it. To remove it, delete that file and the two folders below.
+
+| Folder | Holds |
+|---|---|
+| `%APPDATA%\local.qk100.configurator` | Backups of your keyboard |
+| `%LOCALAPPDATA%\local.qk100.configurator` | Window data and the "Keep it in step" choice |
+
+## If something goes wrong
+
+| Problem | Try this |
+|---|---|
+| "Plug in the QK100 with its USB cable" | Use the cable, and set the keyboard to wired mode |
+| "Close QK Config to continue" | Close QK Config, also from the tray. Two apps must not talk to the keyboard at once |
+| You can look but not change | Your firmware is not 1.27 |
+| A key does the wrong thing | Open **Restore**, pick a backup or **Restore default keys**, then press **Apply** |
+
+## For developers
+
+Rust and Tauri 2, with a Svelte 5 interface. The tests use a simulated keyboard, so you do not need a real one. The browser tests run in Microsoft Edge.
+
+```powershell
+npm run tauri dev                                 # run the app
+cargo test --manifest-path src-tauri/Cargo.toml   # core tests
+npm test                                          # interface logic
+npm run e2e                                       # browser tests
+```
+
+- [CODE_INDEX.md](CODE_INDEX.md): where everything is
+- [How the keyboard talks to a PC](docs/research/2026-12-30-qk100-reverse-engineering.md)
+- [What has been checked on a real keyboard](docs/research/hardware-checks.md)
+- [Design](docs/superpowers/specs/2026-12-30-qk100-configurator-design.md)
+
+## License
+
+[MIT](LICENSE)

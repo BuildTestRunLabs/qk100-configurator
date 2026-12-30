@@ -18,6 +18,18 @@ test("pick a key, search for a function, and see it marked", async ({ page }) =>
   expect(await saves(page)).toEqual([]);
 });
 
+test("the picked key and function stay readable under the mouse", async ({ page }) => {
+  await start(page);
+  await assign(page, "F12, F12", "vol+", "Vol+ (volume up)");
+  const back = (b: Element) => getComputedStyle(b).backgroundColor;
+  for (const picked of [button(page, "Vol+ (volume up)"), key(page, "F12, Vol+ (volume up), changed")]) {
+    await page.mouse.move(0, 0);
+    const normal = await picked.evaluate(back);
+    await picked.hover();
+    expect(await picked.evaluate(back)).toBe(normal);
+  }
+});
+
 test("apply sends only the changes and clears them", async ({ page }) => {
   await start(page);
   await fn(page);
