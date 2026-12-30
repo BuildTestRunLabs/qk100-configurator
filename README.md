@@ -18,7 +18,7 @@ Change what your keys do, set the light bar, and set the keyboard's clock and sl
 | Keyboard | QK100 tri-mode, the one with the small screen |
 | Firmware | 1.27. With any other version the app shows your keys but will not change anything |
 | Connection | The USB cable. Your saved changes stay on the keyboard, but the app cannot connect over Bluetooth or 2.4 GHz |
-| PC | Windows 11, 64-bit. Windows 10 has not been tested |
+| PC | Windows 11, 64-bit. Windows 10 is not supported |
 
 ## How it works
 
@@ -52,7 +52,7 @@ Change what your keys do, set the light bar, and set the keyboard's clock and sl
 
 ### Settings and clock
 - Choose the sleep time, 12 or 24 hour time, and the date order. The keyboard sleeps only over Bluetooth or the wireless receiver, not on the cable.
-- Set the clock from your PC once, or let the app sync it each time the keyboard connects and every hour, also from the tray.
+- The app keeps the clock in sync with your PC: each time the keyboard connects and every hour, also from the tray. You can turn that off, or set the clock once.
 - The clock, the time settings and sleep over Bluetooth have been checked on a real keyboard.
 
 <picture>

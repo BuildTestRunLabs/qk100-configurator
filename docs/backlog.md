@@ -2,14 +2,6 @@
 
 Wanted, not built yet. Remove an item when it ships.
 
-## Releases
-
-- Test on Windows 10 before claiming support.
-
-## Clock
-
-- The keyboard's clock drifts. Measure how much, then decide whether "Sync automatically" is on by default and whether hourly is often enough.
-
 ## Smaller fixes
 
 - Send the last saved look again after the lights were changed with the keyboard's own keys.

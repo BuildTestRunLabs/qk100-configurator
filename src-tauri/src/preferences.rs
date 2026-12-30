@@ -19,7 +19,7 @@ pub struct Preferences {
 
 impl Default for Preferences {
     fn default() -> Self {
-        Preferences { keep_clock: false, close_to_tray: true, minimise_to_tray: false, keep_backups: None }
+        Preferences { keep_clock: true, close_to_tray: true, minimise_to_tray: false, keep_backups: None }
     }
 }
 
@@ -38,14 +38,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_clock_is_kept_unless_turned_off() {
+        assert!(Preferences::default().keep_clock);
+    }
+
+    #[test]
     fn choices_are_kept_and_gaps_get_the_defaults() {
         let dir = std::env::temp_dir().join(format!("qk100-preferences-{}", std::process::id()));
         assert_eq!(load(&dir), Preferences::default());
-        let changed = Preferences { keep_clock: true, close_to_tray: false, minimise_to_tray: true, keep_backups: Some(20) };
+        let changed = Preferences { keep_clock: false, close_to_tray: false, minimise_to_tray: true, keep_backups: Some(20) };
         save(&dir, &changed).unwrap();
         assert_eq!(load(&dir), changed);
-        std::fs::write(dir.join(FILE), r#"{"keepClock":true}"#).unwrap();
-        assert_eq!(load(&dir), Preferences { keep_clock: true, ..Default::default() });
+        std::fs::write(dir.join(FILE), r#"{"keepClock":false}"#).unwrap();
+        assert_eq!(load(&dir), Preferences { keep_clock: false, ..Default::default() }, "a saved choice wins");
         std::fs::write(dir.join(FILE), "damaged").unwrap();
         assert_eq!(load(&dir), Preferences::default());
         std::fs::remove_dir_all(&dir).unwrap();

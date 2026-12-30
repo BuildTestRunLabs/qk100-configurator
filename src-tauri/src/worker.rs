@@ -729,8 +729,9 @@ mod tests {
         let start = Instant::now();
         let after = |minutes: u64| start + Duration::from_secs(minutes * 60);
         settle(&mut w);
-        assert_eq!(synced(&host, &mut w, start), 0, "not asked for");
-        w.preferences.keep_clock = true;
+        w.preferences.keep_clock = false;
+        assert_eq!(synced(&host, &mut w, start), 0, "turned off");
+        w.preferences = Preferences::default();
         assert_eq!(synced(&host, &mut w, start), 1);
         assert_eq!(synced(&host, &mut w, after(59)), 0);
         assert_eq!(synced(&host, &mut w, after(61)), 1);
@@ -782,6 +783,7 @@ mod tests {
         host.0.lock().unwrap().cannot_open = true;
         assert!(matches!(settle(&mut w), Connection::Failed { .. }));
         host.0.lock().unwrap().cannot_open = false;
+        w.preferences.keep_clock = false;
         w.sync_clock(start);
         w.sync_clock(after(6));
         assert!(matches!(settle(&mut w), Connection::Failed { .. }), "left to the user");
