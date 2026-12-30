@@ -17,6 +17,18 @@ Wanted, not built yet. Remove an item when it ships.
 - The app is not signed. Say so in the README and the release notes, and explain the Windows SmartScreen warning and how to compare the checksum.
 - Test both on a clean Windows 11 PC, and on Windows 10 before claiming support.
 
+## Run in the background, like SockWatch
+
+Reference: `sockwatch-ui` in the SockWatch project (`main.rs`, `tray.rs`, `autostart.rs`, `settings.rs`). Copy the behaviour; Tauri has its own tray, so not the code.
+
+- Tray icon. A left click opens the window. Menu: Open, Set the clock now, Exit.
+- Three choices on the Settings page, with the same defaults: **Close to the tray** (on), **Minimise to the tray** (off), **Start with Windows** (off, starts hidden with `--minimized`). The registry value is what counts for the last one, so turning it off in Task Manager shows here.
+- If the tray icon cannot be made, the close button quits.
+- Starting the app again shows the window that is already running. A `--minimized` start does nothing then.
+- Closing to the tray keeps unsaved changes and asks nothing. Exit asks as closing does now, and waits for a running save.
+- The hourly clock sync moves from the window to the Rust worker, because a hidden window's timers can be slowed down.
+- Check the memory and processor use while hidden, and that QK Config can still be used: the app must stay silent while it runs.
+
 ## Clock
 
 - Confirm on a real keyboard: time, date and weekday are right, and the screen page and animation are left alone.
