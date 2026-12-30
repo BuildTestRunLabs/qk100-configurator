@@ -57,6 +57,26 @@ export const loadBackup = (file: string) => invoke<number[][]>("load_backup", { 
 export const getUnfinished = () => invoke<KeyEdit[] | null>("get_unfinished");
 /** Sets the keyboard's clock to this PC's time. Rejects with the reason as text. */
 export const setClock = () => invoke<void>("set_clock");
+/** Choices about the app itself. */
+export interface Preferences {
+  /** Set the keyboard's clock on connecting and every hour. */
+  keepClock: boolean;
+  closeToTray: boolean;
+  minimiseToTray: boolean;
+}
+export interface Options extends Preferences {
+  startWithWindows: boolean;
+  /** Whether there is a tray icon. */
+  tray: boolean;
+}
+export const getOptions = () => invoke<Options>("get_options");
+export const setPreferences = (preferences: Preferences) => invoke<void>("set_preferences", { preferences });
+export const setStartWithWindows = (on: boolean) => invoke<void>("set_start_with_windows", { on });
+/** Brings the window back from the tray. */
+export const showWindow = () => invoke<void>("show_window");
+/** Calls `chosen` for the tray menu's entries that need the window. */
+export const watchTray = (chosen: (choice: "clock" | "exit") => void) =>
+  listen<"clock" | "exit">("tray", (event) => chosen(event.payload));
 export const dismissUnfinished = () => invoke<void>("dismiss_unfinished");
 
 /** Calls `update` with the current state, then on every change. */

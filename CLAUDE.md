@@ -76,6 +76,7 @@ cargo run --manifest-path src-tauri/Cargo.toml --bin probe -- backup  # save it 
 - `src-tauri/src/backup.rs`: saved copies of the keyboard
 - `src-tauri/src/apply.rs`: saving key edits
 - `src-tauri/src/worker.rs`: the one thread that owns the keyboard
+- `src-tauri/src/tray.rs`, `autostart.rs`, `preferences.rs`: tray icon, start with Windows, choices about the app
 - `src-tauri/src/lib.rs`: Tauri entry point and commands
 - `src/App.svelte`: UI
 

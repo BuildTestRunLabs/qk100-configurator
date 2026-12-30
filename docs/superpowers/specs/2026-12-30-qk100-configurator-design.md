@@ -129,7 +129,8 @@ A UI test must cover each rule, including pressing Esc on every pop-up while the
 ### Settings
 
 - Sleep after 1, 2, 5 or 10 minutes, clock, 12/24-hour, date order. No key response level: the firmware does not appear to use the value.
-- Clock sync is off at first. When on, it runs on connect and hourly while the app is open. It must not change the sleep or response settings (see 5.5).
+- Clock sync is off at first. When on, it runs on connect and hourly while the app is running, also in the tray; a failed sync is tried again after 5 minutes. It must not change the sleep or response settings (see 5.5).
+- Close to the tray (on), minimise to the tray (off), start with Windows (off), as in SockWatch. Without a tray icon, closing quits.
 - Import from QK Config, export and import a profile file, restore defaults.
 
 ## 5. Keyboard protocol

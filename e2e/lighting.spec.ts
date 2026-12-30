@@ -181,52 +181,6 @@ test("a clock that cannot be set says why", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("did not accept the time");
 });
 
-test("the clock is left alone unless it is kept in step", async ({ page }) => {
-  await page.clock.install();
-  await open(page, ready);
-  await expect(keys(page)).toHaveCount(99);
-  await page.clock.runFor("03:00:00");
-  expect(await syncs(page)).toBe(0);
-});
-
-test("a clock kept in step is set on connecting and once an hour", async ({ page }) => {
-  await page.clock.install();
-  await open(page, ready);
-  await button(page, "Settings").click();
-  await page.getByRole("checkbox", { name: "Keep it in step" }).check();
-  await expect.poll(() => syncs(page)).toBe(1);
-  await page.clock.runFor("00:58:00");
-  expect(await syncs(page)).toBe(1);
-  await page.clock.runFor("00:03:00");
-  expect(await syncs(page)).toBe(2);
-  // The PC slept for five hours.
-  await page.clock.fastForward("05:00:00");
-  await page.clock.runFor("00:02:00");
-  expect(await syncs(page)).toBe(3);
-  await push(page, { connection: { state: "disconnected" }, snapshot });
-  await push(page, ready);
-  await expect.poll(() => syncs(page)).toBe(4);
-  // Remembered at the next start.
-  await page.reload();
-  await expect.poll(() => syncs(page)).toBe(1);
-});
-
-test("a clock due during a save waits for its end", async ({ page }) => {
-  await page.clock.install();
-  await open(page, ready);
-  await button(page, "Settings").click();
-  await page.getByRole("checkbox", { name: "Keep it in step" }).check();
-  await expect.poll(() => syncs(page)).toBe(1);
-  await page.getByRole("radio", { name: "10 minutes" }).check();
-  await page.evaluate(() => ((window as any).saveMode = "hang"));
-  await button(page, "Apply").click();
-  await page.clock.runFor("01:05:00");
-  expect(await syncs(page)).toBe(1);
-  await page.evaluate(() => (window as any).finish());
-  await page.clock.runFor("00:02:00");
-  expect(await syncs(page)).toBe(2);
-});
-
 test("the light bar works by keyboard alone", async ({ page }) => {
   await open(page, ready);
   await page.keyboard.press("Tab");

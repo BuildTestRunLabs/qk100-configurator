@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -13,6 +13,10 @@ use crate::device::{read_section, set_clock};
 use crate::keymap::Layer;
 use crate::protocol::{self, Payload, Section};
 use crate::transport::{LinkError, Transport};
+
+/// Time between two clock syncs, and after a failed one.
+const SYNC: Duration = Duration::from_secs(3600);
+const SYNC_RETRY: Duration = Duration::from_secs(300);
 
 /// The firmware revision this app was checked against. Others are view-only.
 pub const SUPPORTED_REVISION: u16 = 0x0127;
@@ -35,6 +39,7 @@ pub enum Request {
     Dismiss,
     Apply { edits: Vec<KeyEdit>, reply: Sender<Result<(), String>> },
     SetClock { reply: Sender<Result<(), String>> },
+    KeepClock(bool),
 }
 
 /// What the keyboard held at the last complete read. `layers` are the codes in effect.
@@ -68,6 +73,10 @@ pub struct Worker<H: Host> {
     reread: bool,
     /// Lighting and settings are still to be read.
     late: bool,
+    /// Set the clock by itself, on connecting and every hour.
+    keep_clock: bool,
+    /// When to do that next. None: as soon as the keyboard is ready.
+    clock_due: Option<Instant>,
 }
 
 /// The keyboard link during a read. Ends the read when QK Config opens or the cable is pulled.
@@ -108,8 +117,8 @@ impl<H: Host> Transport for Watched<'_, H> {
 }
 
 impl<H: Host> Worker<H> {
-    pub fn new(host: H, dir: PathBuf) -> Self {
-        Worker { host: Arc::new(host), dir, connection: Connection::Disconnected, snapshot: None, reread: false, late: false }
+    pub fn new(host: H, dir: PathBuf, keep_clock: bool) -> Self {
+        Worker { host: Arc::new(host), dir, connection: Connection::Disconnected, snapshot: None, reread: false, late: false, keep_clock, clock_due: None }
     }
 
     pub fn connection(&self) -> &Connection {
@@ -272,12 +281,26 @@ impl<H: Host> Worker<H> {
         })
     }
 
+    /// Sets the clock if that is wanted and due.
+    fn sync_clock(&mut self, now: Instant) {
+        if self.connection == Connection::Disconnected {
+            self.clock_due = None;
+        }
+        let ready = self.connection == Connection::Ready && !self.late && !self.reread;
+        if !self.keep_clock || !ready || self.host.vendor_app_running() || self.clock_due.is_some_and(|due| now < due) {
+            return;
+        }
+        let wait = if self.set_clock().is_ok() { SYNC } else { SYNC_RETRY };
+        self.clock_due = Some(now + wait);
+    }
+
     /// Polls and serves requests until every sender is gone.
     pub fn run(mut self, requests: Receiver<Request>, mut changed: impl FnMut(&Self)) {
         loop {
             if self.tick().is_some() {
                 changed(&self);
             }
+            self.sync_clock(Instant::now());
             let busy = self.connection == Connection::Reading || (self.connection == Connection::Ready && self.late);
             let wait = if busy { Duration::ZERO } else { POLL };
             match requests.recv_timeout(wait) {
@@ -290,6 +313,7 @@ impl<H: Host> Worker<H> {
                 Ok(Request::SetClock { reply }) => {
                     let _ = reply.send(self.set_clock());
                 }
+                Ok(Request::KeepClock(on)) => self.keep_clock = on,
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -428,7 +452,7 @@ mod tests {
     fn plugged_in() -> (FakeHost, Worker<FakeHost>) {
         let host = FakeHost::default();
         host.0.lock().unwrap().plugged_in = true;
-        (host.clone(), Worker::new(host, folder()))
+        (host.clone(), Worker::new(host, folder(), false))
     }
 
     fn settle(w: &mut Worker<FakeHost>) -> Connection {
@@ -667,6 +691,64 @@ mod tests {
         host.0.lock().unwrap().ops.clear();
         assert!(w.set_clock().unwrap_err().contains("not supported"));
         assert!(host.0.lock().unwrap().ops.is_empty());
+    }
+
+    /// Clock settings sent since the last call, when synced at `now`.
+    fn synced(host: &FakeHost, w: &mut Worker<FakeHost>, now: Instant) -> usize {
+        host.0.lock().unwrap().ops.clear();
+        w.sync_clock(now);
+        host.0.lock().unwrap().ops.iter().filter(|op| **op == 0x28).count()
+    }
+
+    #[test]
+    fn a_kept_clock_is_set_on_connecting_and_every_hour() {
+        let (host, mut w) = plugged_in();
+        let start = Instant::now();
+        let after = |minutes: u64| start + Duration::from_secs(minutes * 60);
+        settle(&mut w);
+        assert_eq!(synced(&host, &mut w, start), 0, "not asked for");
+        w.keep_clock = true;
+        assert_eq!(synced(&host, &mut w, start), 1);
+        assert_eq!(synced(&host, &mut w, after(59)), 0);
+        assert_eq!(synced(&host, &mut w, after(61)), 1);
+        host.0.lock().unwrap().plugged_in = false;
+        settle(&mut w);
+        assert_eq!(synced(&host, &mut w, after(62)), 0, "unplugged");
+        host.0.lock().unwrap().plugged_in = true;
+        settle(&mut w);
+        assert_eq!(synced(&host, &mut w, after(63)), 1, "plugged in again");
+    }
+
+    #[test]
+    fn a_kept_clock_waits_for_the_first_read_and_for_qk_config() {
+        let (host, mut w) = plugged_in();
+        w.keep_clock = true;
+        let now = Instant::now();
+        w.tick();
+        w.tick();
+        assert_eq!(w.connection(), &Connection::Ready);
+        assert_eq!(synced(&host, &mut w, now), 0, "lighting and settings come first");
+        w.tick();
+        host.0.lock().unwrap().vendor_app = true;
+        assert_eq!(synced(&host, &mut w, now), 0);
+        assert!(host.0.lock().unwrap().ops.is_empty());
+        host.0.lock().unwrap().vendor_app = false;
+        assert_eq!(synced(&host, &mut w, now), 1, "not held back by the refusal");
+    }
+
+    #[test]
+    fn a_failed_sync_is_tried_again_after_minutes() {
+        let (host, mut w) = plugged_in();
+        w.keep_clock = true;
+        let start = Instant::now();
+        let after = |minutes: u64| start + Duration::from_secs(minutes * 60);
+        settle(&mut w);
+        host.0.lock().unwrap().cannot_open = true;
+        synced(&host, &mut w, start);
+        host.0.lock().unwrap().cannot_open = false;
+        assert_eq!(synced(&host, &mut w, after(4)), 0);
+        assert_eq!(synced(&host, &mut w, after(6)), 1);
+        assert_eq!(w.connection(), &Connection::Ready);
     }
 
     #[test]

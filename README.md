@@ -52,7 +52,7 @@ Change what your keys do, set the light bar, and set the keyboard's clock and sl
 
 ### Settings and clock
 - Choose the sleep time, 12 or 24 hour time, and the date order.
-- Set the clock from your PC once, or keep it in step while the app is open.
+- Set the clock from your PC once, or let the app sync it each time the keyboard connects and every hour, also from the tray.
 - Setting the clock has been checked on a real keyboard. Sleep time, time format and date order have not yet.
 
 <picture>
@@ -86,12 +86,12 @@ npm ci
 npm run tauri build -- --no-bundle
 ```
 
-The app is a single file, `src-tauri\target\release\qk100-configurator.exe`. Put it where you like and open it. To remove it, delete that file and the two folders below.
+The app is a single file, `src-tauri\target\release\qk100-configurator.exe`. Put it where you like and open it. To remove it, turn off **Start with Windows**, exit it from the tray, then delete that file and the two folders below.
 
 | Folder | Holds |
 |---|---|
-| `%APPDATA%\local.qk100.configurator` | Backups of your keyboard |
-| `%LOCALAPPDATA%\local.qk100.configurator` | Window data and the "Keep it in step" choice |
+| `%APPDATA%\local.qk100.configurator` | Backups of your keyboard, and your choices about the app |
+| `%LOCALAPPDATA%\local.qk100.configurator` | Window data |
 
 ## If something goes wrong
 

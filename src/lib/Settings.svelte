@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { KeyEdit } from "./api";
+  import type { KeyEdit, Options } from "./api";
   import { DATE_ORDER, SETTINGS, SLEEP, TIME_FORMAT, dateOrders, sleepTimes, timeFormats } from "./device";
 
   interface Props {
@@ -8,11 +8,13 @@
     disabled: boolean;
     /** Why the clock cannot be set at the moment, or null. */
     clockBlocked: string | null;
-    keepClock: boolean;
+    /** Null until known. */
+    options: Options | null;
+    onoption: (change: Partial<Options>) => void;
     onedit: (edits: KeyEdit[]) => void;
     onclock: () => void;
   }
-  let { now, disabled, clockBlocked, keepClock = $bindable(), onedit, onclock }: Props = $props();
+  let { now, disabled, clockBlocked, options, onoption, onedit, onclock }: Props = $props();
 
   const choices = [
     { name: "Sleep after", position: SLEEP, options: sleepTimes },
@@ -45,23 +47,18 @@
   <div class="row">
     <span class="name">Clock</span>
     <button onclick={onclock} disabled={clockBlocked !== null} title={clockBlocked}>Set to this PC's time</button>
-    <label class="keep"><input type="checkbox" bind:checked={keepClock} />Keep it in step</label>
+    <label class="tick">
+      <input
+        type="checkbox"
+        checked={options?.keepClock}
+        disabled={!options}
+        onchange={(event) => onoption({ keepClock: event.currentTarget.checked })}
+      />Sync automatically
+    </label>
   </div>
 </fieldset>
 
 <p class="hint">
-  The clock is set at once, without Apply. "Keep it in step" sets it each time the keyboard connects and every hour while this app is
-  open.
+  The clock is set at once, without Apply. "Sync automatically" sets it each time the keyboard connects and every hour while this app is
+  running, also in the tray.
 </p>
-
-<style>
-  .keep {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-left: 10px;
-  }
-  .keep input {
-    accent-color: var(--accent);
-  }
-</style>

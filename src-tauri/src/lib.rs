@@ -1,24 +1,29 @@
 pub mod apply;
+mod autostart;
 pub mod backup;
 pub mod device;
 pub mod keymap;
 pub mod lights;
+mod preferences;
 pub mod protocol;
 #[cfg(test)]
 mod sim;
 pub mod transport;
+mod tray;
 pub mod worker;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Sender, channel};
 
 use serde::Serialize;
-use tauri::{Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 use transport::{HidTransport, LinkError, Transport};
 use apply::{BACKUPS, KeyEdit};
 use backup::BackupInfo;
+use preferences::Preferences;
 use worker::{Connection, Host, Request, SUPPORTED_REVISION, Snapshot, Worker};
 
 struct ThisPc;
@@ -48,6 +53,9 @@ struct AppState {
 struct Shared {
     state: Mutex<AppState>,
     requests: Sender<Request>,
+    preferences: Mutex<Preferences>,
+    /// Whether there is a tray icon to come back from.
+    tray: AtomicBool,
     /// App data folder.
     dir: PathBuf,
 }
@@ -121,32 +129,70 @@ fn dismiss_unfinished(shared: State<Shared>) {
     let _ = shared.requests.send(Request::Dismiss);
 }
 
-/// Brings the open window forward, or explains why this copy closes.
-fn show_running_copy() {
-    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+#[tauri::command]
+fn show_window(app: AppHandle) {
+    tray::show(&app);
+}
 
-    let title = transport::wide("QK100 Configurator");
-    // Explorer has a window with the same title for each taskbar button.
-    let class = transport::wide("Tauri Window");
-    let text = transport::wide("Another program is using the keyboard. Close it, then try again.");
-    // SAFETY: both strings are NUL-terminated and outlive the calls; null is allowed elsewhere.
-    unsafe {
-        let window = FindWindowW(class.as_ptr(), title.as_ptr());
-        if window.is_null() {
-            MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONINFORMATION);
-            return;
-        }
-        if IsIconic(window) != 0 {
-            ShowWindow(window, SW_RESTORE);
-        }
-        SetForegroundWindow(window);
+/// The choices on the Settings page that are about the app.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Options {
+    #[serde(flatten)]
+    preferences: Preferences,
+    start_with_windows: bool,
+    /// Whether there is a tray icon.
+    tray: bool,
+}
+
+#[tauri::command]
+fn get_options(shared: State<Shared>) -> Options {
+    Options {
+        preferences: shared.preferences.lock().unwrap().clone(),
+        start_with_windows: autostart::enabled(),
+        tray: shared.tray.load(Relaxed),
     }
 }
 
+#[tauri::command(async)]
+fn set_preferences(shared: State<Shared>, preferences: Preferences) -> Result<(), String> {
+    let mut current = shared.preferences.lock().unwrap();
+    preferences::save(&shared.dir, &preferences).map_err(|e| format!("This choice could not be saved: {e}"))?;
+    let _ = shared.requests.send(Request::KeepClock(preferences.keep_clock));
+    *current = preferences;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn set_start_with_windows(on: bool) -> Result<(), String> {
+    autostart::set(on).map_err(|e| format!("Windows did not accept this change: {e}"))
+}
+
+/// Shows the copy that is already running, or explains why this one closes.
+fn show_running_copy() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MessageBoxW};
+
+    if tray::show_running() {
+        return;
+    }
+    let title = transport::wide("QK100 Configurator");
+    let text = transport::wide("Another program is using the keyboard. Close it, then try again.");
+    // SAFETY: both strings are NUL-terminated and outlive the call; a null window is allowed.
+    unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONINFORMATION) };
+}
+
 pub fn run() {
+    let minimized = std::env::args().any(|a| a == autostart::MINIMIZED);
     let Some(_claim) = transport::claim() else {
-        return show_running_copy();
+        if !minimized {
+            show_running_copy();
+        }
+        return;
     };
+    // Not from a development build, which would take the entry over.
+    if !cfg!(debug_assertions) {
+        autostart::update_path();
+    }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_state,
@@ -159,18 +205,36 @@ pub fn run() {
             load_backup,
             get_unfinished,
             dismiss_unfinished,
+            show_window,
+            get_options,
+            set_preferences,
+            set_start_with_windows,
         ])
-        .setup(|app| {
+        .on_window_event(|window, event| {
+            let shared = window.state::<Shared>();
+            if matches!(event, WindowEvent::Resized(_))
+                && window.is_minimized().unwrap_or(false)
+                && shared.tray.load(Relaxed)
+                && shared.preferences.lock().unwrap().minimise_to_tray
+            {
+                let _ = window.hide();
+            }
+        })
+        .setup(move |app| {
             let (sender, requests) = channel();
             let dir = app.path().app_data_dir()?;
+            let preferences = preferences::load(&dir);
+            let keep_clock = preferences.keep_clock;
             app.manage(Shared {
                 state: Mutex::new(AppState { connection: Connection::Disconnected, snapshot: None }),
                 requests: sender,
+                preferences: Mutex::new(preferences),
+                tray: AtomicBool::new(false),
                 dir: dir.clone(),
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                Worker::new(ThisPc, dir).run(requests, |w| {
+                Worker::new(ThisPc, dir, keep_clock).run(requests, |w| {
                     let state = AppState {
                         connection: w.connection().clone(),
                         snapshot: w.snapshot().cloned(),
@@ -179,6 +243,13 @@ pub fn run() {
                     let _ = handle.emit("state", state);
                 });
             });
+            let app = app.handle();
+            let tray = tray::add(app).is_ok();
+            app.state::<Shared>().tray.store(tray, Relaxed);
+            tray::listen(app.clone());
+            if !(minimized && tray) {
+                tray::show(app);
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

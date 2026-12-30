@@ -91,12 +91,22 @@ The only owner of the keyboard. Runs on its own thread.
 | `Worker::tick` | One poll: vendor app, presence, then read |
 | `Worker::apply` | Save edits, report progress, update the snapshot |
 | `Worker::set_clock`, `writable` | Set the clock; the checks before any change |
+| `Worker::sync_clock` | Sets the clock on connecting and hourly, if wanted; 5 minutes after a failure |
 | `Request`, `Worker::run` | Poll loop that serves read and save requests |
 | `read_all` | `read_keys` turned into a `Snapshot` with effective layers |
 | `Worker::read_late` | Lighting and settings, read just after the keys are shown |
 
+## src-tauri/src/tray.rs
+`add` makes the tray icon and its menu; `show` brings the window back; `listen` and `show_running` let a second start show the first window.
+
+## src-tauri/src/autostart.rs
+Start with Windows, kept only in the registry: `enabled`, `set`, `update_path`.
+
+## src-tauri/src/preferences.rs
+`Preferences` (clock sync, tray choices) with `load` and `save`, in `preferences.json`.
+
 ## src-tauri/src/lib.rs
-Tauri setup, the commands, and the `state` event.
+Tauri setup, the commands, the `state` event, and minimising to the tray.
 
 ## src/lib/keycodes.ts
 | Symbol | Purpose |
@@ -119,7 +129,7 @@ Tauri setup, the commands, and the `state` event.
 | Symbol | Purpose |
 |--------|---------|
 | `resolve` | The code a key sends while given layers are on |
-| `closeAction` | What the close button does: close, ask or wait |
+| `closeAction` | What quitting does: close, ask or wait |
 | `warnings`, `needsConfirm` | Ways the user could get stuck; functions that ask first |
 | `mediaMode`, `mediaKeys` | Which media option is set; edits that choose one and remove the others |
 | `fillFrom` | Edits from a whole set of layers, lighting and settings |
@@ -135,6 +145,9 @@ Tauri setup, the commands, and the `state` event.
 
 ## src/lib/LightBar.svelte, Settings.svelte
 The two pages. They show draft bytes and report edits; the clock row acts at once.
+
+## src/lib/AppOptions.svelte
+Tray and start-with-Windows choices on the Settings page; they work without a keyboard.
 
 ## src/lib/api.ts
 Types shared with Rust (checked by `state.fixture.ts`), one function per command, and `watchState` (current state, then every change).

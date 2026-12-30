@@ -6,16 +6,23 @@
     dismissUnfinished,
     getFactory,
     getLayout,
+    getOptions,
     getUnfinished,
     loadBackup,
     refresh,
     setClock,
+    setPreferences,
+    setStartWithWindows,
+    showWindow,
     watchState,
+    watchTray,
     type AppState,
     type KeyEdit,
     type KeyShape,
+    type Options,
     type Snapshot,
   } from "./lib/api";
+  import AppOptions from "./lib/AppOptions.svelte";
   import Backups from "./lib/Backups.svelte";
   import ChangeBar from "./lib/ChangeBar.svelte";
   import Confirm from "./lib/Confirm.svelte";
@@ -36,7 +43,6 @@
     { name: "Screen", ready: false },
     { name: "Settings", ready: true },
   ];
-  const HOUR = 3_600_000;
   const mediaOptions: { mode: MediaMode; name: string; about: string }[] = [
     { mode: "off", name: "No media keys", about: "F7 to F12 are normal, with and without Fn." },
     {
@@ -62,9 +68,7 @@
   let panel = $state<"key" | "media" | "test" | "restore">("key");
   let test = $state.raw<{ held: ReadonlySet<number>; seen: ReadonlySet<number> }>({ held: new Set(), seen: new Set() });
   let saving = $state(false);
-  let keepClock = $state(localStorage.getItem("keepClock") === "yes");
-  /** When the clock was last set or tried since the keyboard connected. */
-  let clockTried = 0;
+  let options = $state.raw<Options | null>(null);
   /** The user closed the window during a save. */
   let closing = false;
   /** Changes a save did not finish. */
@@ -78,19 +82,31 @@
     // A save changes these keys itself.
     if (!saving && app.snapshot && s.snapshot) edits = draft.rebase(edits, sectionsOf(app.snapshot), sectionsOf(s.snapshot));
     app = s;
-    if (s.connection.state === "disconnected") clockTried = 0;
   });
   getUnfinished().then((u) => (unfinished = u));
+  getOptions().then((o) => (options = o));
 
   const appWindow = getCurrentWindow();
   appWindow.onCloseRequested((event) => {
-    const action = closeAction(saving, changes.length > 0);
-    if (action === "close") return;
     event.preventDefault();
+    if (options?.tray && options.closeToTray) appWindow.hide();
+    else exit();
+  });
+  watchTray((choice) => (choice === "exit" ? exit() : setClockNow()));
+
+  function exit() {
+    const action = closeAction(saving, changes.length > 0);
+    if (action === "close") return appWindow.destroy();
+    surface();
     if (action === "ask") return askToClose();
     closing = true;
     message = { text: "Closing once the save is finished", failed: false };
-  });
+  }
+
+  /** Brings the window back if it is in the tray, to show something there. */
+  async function surface() {
+    if (!(await appWindow.isVisible())) showWindow();
+  }
 
   // Good news needs no click. Failures, and the wait before closing, stay.
   $effect(() => {
@@ -99,27 +115,26 @@
     return () => clearTimeout(timer);
   });
 
-  $effect(() => localStorage.setItem("keepClock", keepClock ? "yes" : "no"));
-  $effect(() => {
-    if (!keepClock || clockBlocked) return;
-    const check = () => {
-      if (Date.now() - clockTried < HOUR) return;
-      clockTried = Date.now();
-      // Tried again in an hour. The button on the Settings page shows what is wrong.
-      setClock().catch(() => {});
-    };
-    check();
-    const timer = setInterval(check, 60_000);
-    return () => clearInterval(timer);
-  });
+  async function setOption(change: Partial<Options>) {
+    const before = options!;
+    options = { ...before, ...change };
+    const { keepClock, closeToTray, minimiseToTray, startWithWindows } = options;
+    try {
+      if (change.startWithWindows === undefined) await setPreferences({ keepClock, closeToTray, minimiseToTray });
+      else await setStartWithWindows(startWithWindows);
+    } catch (reason) {
+      options = before;
+      message = { text: String(reason), failed: true };
+    }
+  }
 
   async function setClockNow() {
     try {
       await setClock();
-      clockTried = Date.now();
       message = { text: "Clock set", failed: false };
     } catch (reason) {
       message = { text: String(reason), failed: true };
+      surface();
     }
   }
 
@@ -276,6 +291,7 @@
       message = { text: "Saved to the keyboard", failed: false };
     } catch (reason) {
       message = { text: String(reason), failed: true };
+      surface();
       unfinished = await getUnfinished();
     } finally {
       saving = false;
@@ -332,7 +348,7 @@
       {:else if part === LIGHTING}
         <LightBar now={layers[part]} saved={saved[part]} disabled={!snapshot?.writable} onedit={change} />
       {:else}
-        <Settings now={layers[part]} disabled={!snapshot?.writable} {clockBlocked} bind:keepClock onedit={change} onclock={setClockNow} />
+        <Settings now={layers[part]} disabled={!snapshot?.writable} {clockBlocked} {options} onoption={setOption} onedit={change} onclock={setClockNow} />
       {/if}
     {:else if layers && saved && keys.length}
       <header>
@@ -406,6 +422,7 @@
           : "Your keys appear here once the keyboard has been read."}
       </p>
     {/if}
+    {#if page === "Settings" && options}<AppOptions {options} onoption={setOption} />{/if}
   </main>
 
   <div class="notices">
@@ -657,6 +674,18 @@
   :global(.row .name) {
     width: 110px;
     color: var(--muted);
+  }
+  :global(.tick) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: 10px;
+  }
+  :global(.tick input) {
+    accent-color: var(--accent);
+  }
+  :global(.name + .tick) {
+    margin-left: 0;
   }
   :global(.hint) {
     max-width: 75ch;

@@ -50,12 +50,19 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
         get_factory: () => layers,
         list_backups: () => [],
         set_clock: () => {},
+        get_options: () => ({ keepClock: false, closeToTray: true, minimiseToTray: false, startWithWindows: false, tray: false }),
+        set_preferences: ({ preferences }) => void (w.preferences = preferences),
+        set_start_with_windows: ({ on }) => void (w.startWithWindows = on),
+        "plugin:window|is_visible": () => !w.hidden,
+        "plugin:window|hide": () => void (w.hidden = true),
+        show_window: () => void (w.hidden = false),
         get_unfinished: () => w.unfinished,
         dismiss_unfinished: () => {
           w.unfinished = null;
         },
         "plugin:event|listen": (args) => {
           if (args.event === "state") handler = args.handler;
+          else if (args.event === "tray") w.trayHandler = args.handler;
           else w.closeHandler = args.handler;
           return 1;
         },
@@ -110,6 +117,10 @@ export const setSave = (page: Page, mode: SaveMode) => page.evaluate((m) => ((wi
 /** Presses the window's close button. */
 export const closeWindow = (page: Page) =>
   page.evaluate(() => (window as any)[`_${(window as any).closeHandler}`]({ event: "tauri://close-requested", id: 2, payload: null }));
+/** Chooses something in the tray icon's menu. */
+export const tray = (page: Page, choice: "clock" | "exit") =>
+  page.evaluate((payload) => (window as any)[`_${(window as any).trayHandler}`]({ event: "tray", id: 3, payload }), choice);
+export const hidden = (page: Page): Promise<boolean> => page.evaluate(() => (window as any).hidden === true);
 export const closed = async (page: Page) => (await calls(page)).filter((c) => c === "plugin:window|destroy").length;
 export const finish = (page: Page) => page.evaluate(() => (window as any).finish());
 export const saves = (page: Page): Promise<{ layer: number; position: number; code: number }[][]> =>
