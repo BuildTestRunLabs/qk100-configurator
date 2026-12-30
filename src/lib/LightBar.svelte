@@ -35,7 +35,7 @@
     <legend class="hidden">Look</legend>
     <div class="row" role="radiogroup" aria-label="Colours">
       <span class="name" aria-hidden="true">Colours</span>
-      {#each ["One colour", "Many colours"] as name, value}
+      {#each effect.many ? ["One colour", "Many colours"] : ["One colour"] as name, value}
         {const can = $derived(value ? effect.many : effect.colour)}
         <label class="chip" title={can ? undefined : `The keyboard cannot show ${effect.name} this way`}>
           <input type="radio" name="many" disabled={!can} checked={many === value} onchange={() => set(MANY, value)} /><span>{name}</span>

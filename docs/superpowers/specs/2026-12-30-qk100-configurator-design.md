@@ -109,7 +109,7 @@ A UI test must cover each rule, including pressing Esc on every pop-up while the
 ### Light bar
 
 - The board has six lights in the bar above the screen and none under the keys.
-- Six effects: Wave, Breathe, Cycle, Bright, Scan (QK Config: Extension) and Off. Brightness and speed 1 to 5. One colour or many for Wave and Breathe, one colour for Bright, their own colours for the others. Every effect shows the same choice, with what it cannot do switched off.
+- Six effects: Wave, Breathe, Cycle, Bright, Scan (QK Config: Extension) and Off. Brightness and speed 1 to 5. One colour or many for Wave and Breathe, one colour for Bright, their own colours for the others. Every effect shows the same choice, with what it cannot do switched off; Bright shows only one colour.
 - The white Caps Lock and Num Lock lights are drawn by the firmware over the bar. Their colour cannot be changed.
 - No direction control: the firmware does not appear to use the value.
 

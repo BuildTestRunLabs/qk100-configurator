@@ -69,7 +69,7 @@ test("only the controls an effect uses are shown", async ({ page }) => {
     ["Wave", [1, 1, 1, 1]],
     ["Breathe", [1, 1, 1, 1]],
     ["Cycle", [0, 1, 1, 1]],
-    ["Bright", [1, 1, 0, 1]],
+    ["Bright", [1, 0, 0, 1]],
     ["Scan", [0, 1, 1, 1]],
     ["Off", [0, 0, 0, 0]],
   ] as const) {
@@ -91,13 +91,15 @@ test("every effect has the same colour choice, off where the keyboard cannot do 
     ["Wave", [true, true], many],
     ["Breathe", [true, true], many],
     ["Cycle", [false, true], many],
-    ["Bright", [true, false], one],
     ["Scan", [false, true], many],
   ] as const) {
     await effect(page, name).check();
     expect([await one.isEnabled(), await many.isEnabled()], name).toEqual(can);
     await expect(now, name).toBeChecked();
   }
+  await effect(page, "Bright").check();
+  await expect(one).toBeChecked();
+  await expect(many).toHaveCount(0);
   await expect(page.getByText("The keyboard stores one chosen colour")).toBeVisible();
 });
 

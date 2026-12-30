@@ -101,3 +101,16 @@ Written with `probe light`, each write read back. Watched by the user, Caps Lock
 | 20 lighting writes in three rounds | All verified. The user's own lighting was put back each time and read |
 | Where the lights are | Only in the bar above the screen |
 | Which effects show many colours | From the firmware, not reported by the user |
+
+## Light bar and settings in the app, 2026-12-30, firmware 1.27
+
+Done by the user in the release build, who reported "all good and working". The saves were checked against the automatic backups.
+
+| Check | Result |
+|---|---|
+| Lighting saves from the app | At least 17. Every effect, and brightness 1, 2 and 4. Each was read back by the app |
+| Start time with the late read of lighting and settings | Keys after 1.0 s (first start 1.7 s), lighting and settings 0.35 s later |
+| Smoothness | Transitions are not very smooth, seen at brightness 1 and speed 3. Fixed in the firmware |
+| Settings (sleep, time format, date order) | Not proven: no settings save appears in the backups |
+| Clock | Not proven: the app keeps no record of it and the user did not mention it |
+| Not reported one by one | Speed 1 and 5, brightness 5, effect after a replug, Fn+V on Scan, Num Lock side of the bar |
