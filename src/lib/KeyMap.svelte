@@ -1,0 +1,104 @@
+<script lang="ts">
+  import type { KeyShape } from "./api";
+  import { label, legend } from "./keycodes";
+
+  interface Props {
+    keys: KeyShape[];
+    codes: number[];
+    selected: number | null;
+    onselect: (position: number) => void;
+  }
+  let { keys, codes, selected, onselect }: Props = $props();
+
+  const WIDTH = 891;
+  const HEIGHT = 282;
+  const across = (n: number) => `${(n / WIDTH) * 100}%`;
+  const down = (n: number) => `${(n / HEIGHT) * 100}%`;
+
+  // One key is in the tab order; arrows move between keys.
+  let current = $state<number | null>(null);
+  const buttons: Record<number, HTMLButtonElement | null> = $state({});
+
+  const directions: Record<string, [number, number]> = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+  };
+
+  function move(event: KeyboardEvent, from: KeyShape) {
+    const direction = directions[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    const [dx, dy] = direction;
+    let best: KeyShape | undefined;
+    let bestCost = Infinity;
+    for (const key of keys) {
+      const x = key.x + key.w / 2 - (from.x + from.w / 2);
+      const y = key.y + key.h / 2 - (from.y + from.h / 2);
+      const ahead = x * dx + y * dy;
+      // Sideways distance costs more, so movement stays in the row or column.
+      const cost = ahead + 3 * Math.abs(x * dy + y * dx);
+      if (ahead > 15 && cost < bestCost) [best, bestCost] = [key, cost];
+    }
+    if (best) buttons[best.position]?.focus();
+  }
+</script>
+
+<div class="board" role="group" aria-label="Keys">
+  {#each keys as key, i (key.position)}
+    <button
+      bind:this={buttons[key.position]}
+      data-key
+      style:left={across(key.x)}
+      style:top={down(key.y)}
+      style:width={across(key.w)}
+      style:height={down(key.h)}
+      tabindex={(current === null ? i === 0 : current === key.position) ? 0 : -1}
+      aria-label={`${key.name}, ${label(codes[key.position])}`}
+      aria-pressed={selected === key.position}
+      title={label(codes[key.position])}
+      onfocus={() => (current = key.position)}
+      onkeydown={(event) => move(event, key)}
+      onclick={() => onselect(key.position)}
+    >
+      {#each legend(codes[key.position]).split(" ") as word}<span class={{ long: word.length > 4 }}>{word}</span>{" "}{/each}
+    </button>
+  {/each}
+</div>
+
+<style>
+  .board {
+    position: relative;
+    container-type: inline-size;
+    width: 100%;
+    aspect-ratio: 891 / 282;
+  }
+  button {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-bottom-width: 3px;
+    border-radius: 0.7cqw;
+    background: var(--key);
+    color: var(--text);
+    font: 500 1.45cqw/1.15 inherit;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .long {
+    font-size: 1.15cqw;
+  }
+  button:hover {
+    background: var(--hover);
+  }
+  button[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+</style>

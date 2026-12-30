@@ -10,7 +10,7 @@ Packet building and parsing. No I/O.
 | `Section`, `Section::packets` | Readable storage areas and their size in packets |
 | `read_request`, `write_keymap_request` | Command packets with parameters |
 | `begin`, `commit`, `finish` | Session control packets |
-| `is_ack` | Whether a reply accepts the command |
+| `is_ack`, `checksum` | Whether a reply accepts the command; the sum a commit reply carries |
 | `parse_device_info` | USB IDs and revision from op `05` |
 
 ## src-tauri/src/keymap.rs
@@ -45,8 +45,38 @@ Transactions with the keyboard.
 
 | Symbol | Purpose |
 |--------|---------|
-| `command` | Send one command, check the reply, retry once |
-| `read_section`, `read_layer` | Read a storage area; ends with the commit QK Config sends |
+| `command` | Send one command and check the reply |
+| `read_once` | One read with its checksum result |
+| `read_section`, `read_layer` | Read a storage area; retries the whole read after 2.2 s of silence |
+
+## src-tauri/src/worker.rs
+The only owner of the keyboard. Runs on its own thread.
+
+| Symbol | Purpose |
+|--------|---------|
+| `Connection`, `Snapshot` | What the UI is told |
+| `Host` | Access to the PC, faked in tests |
+| `Worker::tick` | One poll: vendor app, presence, then read |
+| `Worker::run` | Poll loop with refresh requests |
+| `read_all` | Read every section into a `Snapshot` |
 
 ## src-tauri/src/lib.rs
-Small; read the whole file.
+Tauri setup, the `get_state`, `get_layout` and `refresh` commands, and the `state` event.
+
+## src/lib/keycodes.ts
+| Symbol | Purpose |
+|--------|---------|
+| `label` | Full name of a key code |
+| `legend` | Short text for the key face; always part of the label |
+
+## src/lib/api.ts
+Types shared with Rust, `getLayout`, `refresh`, and `watchState` (current state, then every change).
+
+## src/lib/KeyMap.svelte
+The drawn keyboard. `move` picks the next key for an arrow press.
+
+## src/App.svelte
+Window layout, layer picker, status bar.
+
+## e2e/keymap.spec.ts
+Browser tests against a stand-in for the Rust side, including contrast and overflow checks.
