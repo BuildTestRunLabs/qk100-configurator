@@ -2,6 +2,7 @@ pub mod apply;
 pub mod backup;
 pub mod device;
 pub mod keymap;
+pub mod lights;
 pub mod protocol;
 #[cfg(test)]
 mod sim;

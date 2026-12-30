@@ -8,7 +8,8 @@ Packet building and parsing. No I/O.
 | Symbol | Purpose |
 |--------|---------|
 | `Section`, `Section::packets` | Readable storage areas and their size in packets |
-| `read_request`, `write_keymap_request` | Command packets with parameters |
+| `read_request`, `write_request`, `clock_request` | Command packets with parameters |
+| `clock` | The data packet that sets the clock |
 | `begin`, `commit`, `finish` | Session control packets |
 | `is_ack`, `checksum` | Whether a reply accepts the command; the sum a commit reply carries |
 | `parse_device_info` | USB IDs and revision from op `05` |
@@ -22,6 +23,12 @@ Key layers, factory keymap and physical layout. Data files are in `src-tauri/dat
 | `Layer::effective` | The stored layer, or the factory one if not programmed |
 | `Layer::with_key` | Copy with one key changed, ready to write |
 | `factory`, `layout` | Bundled factory codes and key shapes |
+
+## src-tauri/src/lights.rs
+| Symbol | Purpose |
+|--------|---------|
+| `allowed` | Whether a lighting or settings value is safe to write |
+| `in_effect` | The stored section, or starting values if it was never written |
 
 ## src-tauri/src/transport.rs
 Finding, opening and talking to a real keyboard.
@@ -48,8 +55,9 @@ Transactions with the keyboard.
 | Symbol | Purpose |
 |--------|---------|
 | `command` | Send one command and check the reply |
-| `write_layer`, `WriteError` | Replace one layer and read it back; the error says whether anything was erased |
-| `write_once`, `start_write`, `send_layer` | The safe-to-repeat and the erasing halves of a write |
+| `write_section`, `write_layer`, `WriteError` | Replace one section and read it back; the error says whether anything was erased |
+| `set_clock` | Set the keyboard's clock |
+| `write_once`, `start_write`, `send_data` | The safe-to-repeat and the erasing halves of a write |
 | `read_once` | One read with its checksum result |
 | `read_section`, `read_layer` | Read a storage area; retries the whole read after 2.2 s of silence |
 

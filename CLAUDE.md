@@ -69,6 +69,7 @@ cargo run --manifest-path src-tauri/Cargo.toml --bin probe -- backup  # save it 
 
 - `src-tauri/src/protocol.rs`: packet building and parsing, no I/O
 - `src-tauri/src/keymap.rs`, `src-tauri/data/`: layers, factory keymap, key shapes
+- `src-tauri/src/lights.rs`: safe and starting values for lighting and settings
 - `src-tauri/src/transport.rs`, `sim.rs`: real and simulated keyboard links
 - `src-tauri/src/device.rs`: transactions
 - `src-tauri/src/backup.rs`: saved copies of the keyboard

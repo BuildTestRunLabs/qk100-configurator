@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use crate::protocol::Payload;
+use crate::protocol::{Payload, Section};
 use crate::transport::{LinkError, Transport};
 
 pub enum Fault {
@@ -34,8 +34,10 @@ pub struct SimTransport {
     pub corrupt_writes: u32,
     /// Added to every checksum, as if other data followed each section.
     pub sum_offset: u32,
-    /// Layer being written and packets received so far.
-    writing: Option<(usize, usize)>,
+    /// The last clock packet.
+    pub clock: Option<Payload>,
+    /// What is being written and packets received so far. None: the clock.
+    writing: Option<(Option<Section>, usize)>,
     replies: VecDeque<Payload>,
     /// Sum of the last transfer, as the commit reply reports it.
     sum: u32,
@@ -61,12 +63,22 @@ impl SimTransport {
             fault: None,
             corrupt_writes: 0,
             sum_offset: 0,
+            clock: None,
             writing: None,
             replies: VecDeque::new(),
             sum: 0,
             stuck: false,
             idle_ms: 0,
             waited_ms: 0,
+        }
+    }
+
+    fn area(&mut self, s: Section) -> &mut [u8] {
+        match s {
+            Section::Keymap(n) => &mut self.layers[n as usize],
+            Section::Lighting => &mut self.lighting,
+            Section::Settings => &mut self.settings,
+            _ => unreachable!("never written"),
         }
     }
 
@@ -92,7 +104,21 @@ impl SimTransport {
                 if p[8] != 3 || p[2] > 3 {
                     return None;
                 }
-                self.writing = Some((p[2] as usize, 0));
+                self.writing = Some((Some(Section::Keymap(p[2])), 0));
+                return Some(Vec::new());
+            }
+            0x13 | 0x17 => {
+                if p[8] != 1 {
+                    return None;
+                }
+                let section = if p[1] == 0x13 { Section::Lighting } else { Section::Settings };
+                // Unlike a layer, this is erased before any data arrives.
+                self.area(section).fill(0xFF);
+                self.writing = Some((Some(section), 0));
+                return Some(Vec::new());
+            }
+            0x28 => {
+                self.writing = Some((None, 0));
                 return Some(Vec::new());
             }
             0x12 => (self.lighting.to_vec(), 1),
@@ -116,16 +142,23 @@ impl Transport for SimTransport {
         }
         self.sent.push(*p);
         self.idle_ms = 0;
-        if let Some((layer, n)) = self.writing {
+        if let Some((what, n)) = self.writing {
+            let Some(section) = what else {
+                self.clock = Some(*p);
+                self.writing = None;
+                return Ok(());
+            };
+            let corrupt = self.corrupt_writes > 0 && n == 0;
+            let area = self.area(section);
             if n == 0 {
-                self.layers[layer] = [0xFF; 192];
+                area.fill(0xFF);
             }
-            self.layers[layer][n * 64..][..64].copy_from_slice(p);
-            if self.corrupt_writes > 0 && n == 0 {
+            area[n * 64..][..64].copy_from_slice(p);
+            if corrupt {
+                area[5] ^= 1;
                 self.corrupt_writes -= 1;
-                self.layers[layer][5] ^= 1;
             }
-            self.writing = (n < 2).then_some((layer, n + 1));
+            self.writing = (n + 1 < section.packets() as usize).then_some((what, n + 1));
             return Ok(());
         }
         self.stuck |= self.replies.len() > 1;
@@ -134,7 +167,7 @@ impl Transport for SimTransport {
             return Ok(());
         }
         let refuse = match &mut self.fault {
-            Some(Fault::RefuseWrites) => p[1] == 0x11,
+            Some(Fault::RefuseWrites) => matches!(p[1], 0x11 | 0x13 | 0x17),
             Some(Fault::RefuseOnce) => true,
             Some(Fault::Reject(n)) if *n > 0 => {
                 *n -= 1;
@@ -148,7 +181,7 @@ impl Transport for SimTransport {
         if p[1] == 0x02 {
             reply[4..8].copy_from_slice(&(self.sum + self.sum_offset).to_le_bytes());
         }
-        if p[1] == 0x11 && matches!(self.fault, Some(Fault::LoseWriteReply)) {
+        if matches!(p[1], 0x11 | 0x13 | 0x17) && matches!(self.fault, Some(Fault::LoseWriteReply)) {
             reply = [0; 64];
         }
         self.replies = VecDeque::from([reply]);

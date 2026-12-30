@@ -30,27 +30,28 @@ fn command(t: &mut dyn Transport, p: &Payload) -> Result<Payload, LinkError> {
 pub enum WriteError {
     /// The keyboard is unchanged.
     NotStarted(LinkError),
-    /// The layer was erased and may be partly written. Write it again.
+    /// The section was erased and may be partly written. Write it again.
     Incomplete(LinkError),
     /// The keyboard holds something other than what was sent.
     Mismatch,
 }
 
-/// Replaces one stored layer and reads it back. A damaged layer is written once more.
-pub fn write_layer(t: &mut dyn Transport, index: u8, raw: &[u8; 192]) -> Result<(), WriteError> {
-    let first = write_once(t, index, raw);
+/// Replaces a key layer, the lighting or the settings, and reads it back. Damage is repaired by
+/// writing once more.
+pub fn write_section(t: &mut dyn Transport, s: Section, raw: &[u8]) -> Result<(), WriteError> {
+    let first = write_once(t, s, raw);
     let result = match first {
         Err(WriteError::Mismatch | WriteError::Incomplete(LinkError::Rejected | LinkError::Corrupt)) => {
             t.pause(RECOVERY);
-            // The layer is already damaged, so a second failure is never "unchanged".
-            write_once(t, index, raw).map_err(|e| match e {
+            // The section is already damaged, so a second failure is never "unchanged".
+            write_once(t, s, raw).map_err(|e| match e {
                 WriteError::NotStarted(e) => WriteError::Incomplete(e),
                 e => e,
             })
         }
         other => other,
     };
-    // The keyboard may still wait for key data. Any command sent now would be stored as keys.
+    // The keyboard may still wait for data. Any command sent now would be stored as such.
     if let Err(WriteError::NotStarted(e) | WriteError::Incomplete(e)) = &result
         && *e != LinkError::Disconnected
     {
@@ -59,34 +60,68 @@ pub fn write_layer(t: &mut dyn Transport, index: u8, raw: &[u8; 192]) -> Result<
     result
 }
 
-fn write_once(t: &mut dyn Transport, index: u8, raw: &[u8; 192]) -> Result<(), WriteError> {
-    start_write(t, index).map_err(WriteError::NotStarted)?;
-    // The first data packet erases the layer.
-    send_layer(t, raw).map_err(WriteError::Incomplete)?;
-    t.pause(100);
-    let stored = read_layer(t, index).map_err(WriteError::Incomplete)?;
-    if stored.0 == *raw { Ok(()) } else { Err(WriteError::Mismatch) }
+pub fn write_layer(t: &mut dyn Transport, index: u8, raw: &[u8; 192]) -> Result<(), WriteError> {
+    write_section(t, Section::Keymap(index), raw)
 }
 
-/// Nothing is erased yet, so this part can be repeated safely.
-fn start_write(t: &mut dyn Transport, index: u8) -> Result<(), LinkError> {
+/// Sets the keyboard's clock. `now` gives the clock packet, asked for again on every try.
+pub fn set_clock(t: &mut dyn Transport, now: &dyn Fn() -> Payload) -> Result<(), LinkError> {
+    let mut result = Ok(());
+    for _ in 0..ATTEMPTS {
+        result = command(t, &protocol::begin())
+            .and_then(|_| command(t, &protocol::clock_request()))
+            .and_then(|_| {
+                t.pause(GAP);
+                t.send(&now())?;
+                t.pause(SETTLE);
+                command(t, &protocol::commit()).map(|_| ())
+            });
+        match result {
+            Ok(()) | Err(LinkError::Disconnected) => break,
+            Err(_) => t.pause(RECOVERY),
+        }
+    }
+    result
+}
+
+fn write_once(t: &mut dyn Transport, s: Section, raw: &[u8]) -> Result<(), WriteError> {
+    start_write(t, s)?;
+    send_data(t, s, raw).map_err(WriteError::Incomplete)?;
+    t.pause(100);
+    let stored = read_section(t, s).map_err(WriteError::Incomplete)?;
+    if stored == raw { Ok(()) } else { Err(WriteError::Mismatch) }
+}
+
+/// Gets a write accepted. No data is sent yet, so this part can be repeated safely.
+fn start_write(t: &mut dyn Transport, s: Section) -> Result<(), WriteError> {
     let mut last = LinkError::Rejected;
+    let mut requested = false;
     for attempt in 0..ATTEMPTS {
         if attempt > 0 {
             t.pause(RECOVERY);
         }
-        match command(t, &protocol::begin())
-            .and_then(|_| command(t, &protocol::write_keymap_request(index)))
-        {
+        let reply = command(t, &protocol::begin()).and_then(|_| {
+            requested = true;
+            command(t, &protocol::write_request(s))
+        });
+        match reply {
             Ok(_) => return Ok(()),
-            Err(LinkError::Disconnected) => return Err(LinkError::Disconnected),
             Err(e) => last = e,
         }
+        if last == LinkError::Disconnected {
+            break;
+        }
     }
-    Err(last)
+    // The first data packet erases a layer. Lighting and settings are erased by the request,
+    // even if its reply is lost.
+    if requested && !matches!(s, Section::Keymap(_)) {
+        Err(WriteError::Incomplete(last))
+    } else {
+        Err(WriteError::NotStarted(last))
+    }
 }
 
-fn send_layer(t: &mut dyn Transport, raw: &[u8; 192]) -> Result<(), LinkError> {
+fn send_data(t: &mut dyn Transport, s: Section, raw: &[u8]) -> Result<(), LinkError> {
     for packet in raw.as_chunks::<64>().0 {
         t.pause(GAP);
         t.send(packet)?;
@@ -94,7 +129,9 @@ fn send_layer(t: &mut dyn Transport, raw: &[u8; 192]) -> Result<(), LinkError> {
     t.pause(SETTLE);
     command(t, &protocol::commit())?;
     t.pause(SETTLE);
-    command(t, &protocol::finish())?;
+    if s != Section::Settings {
+        command(t, &protocol::finish())?;
+    }
     Ok(())
 }
 
@@ -320,6 +357,82 @@ mod tests {
             Err(WriteError::Incomplete(LinkError::Disconnected))
         );
         assert_eq!(write_requests(&sim), 1);
+    }
+
+    const LIGHTS: [u8; 64] = [4; 64];
+
+    fn ops(sim: &SimTransport) -> Vec<u8> {
+        sim.sent.iter().filter(|p| p[0] == 4 && p[1] != 4).map(|p| p[1]).collect()
+    }
+
+    #[test]
+    fn lighting_is_written_in_the_analysed_order() {
+        let mut sim = SimTransport::new();
+        write_section(&mut sim, Section::Lighting, &LIGHTS).unwrap();
+        assert_eq!(sim.lighting, LIGHTS);
+        assert_eq!((ops(&sim), sim.sent.len(), sim.sent[2]), (vec![0x18, 0x13, 0x02, 0xF0, 0x12, 0x02], 7, LIGHTS));
+    }
+
+    #[test]
+    fn settings_are_written_without_finish() {
+        let mut sim = SimTransport::new();
+        write_section(&mut sim, Section::Settings, &LIGHTS).unwrap();
+        assert_eq!(sim.settings, LIGHTS);
+        assert_eq!((ops(&sim), sim.sent.len()), (vec![0x18, 0x17, 0x02, 0x16, 0x02], 6));
+    }
+
+    #[test]
+    fn a_lost_reply_after_the_erase_is_not_unchanged() {
+        let mut sim = SimTransport::new();
+        sim.fault = Some(Fault::LoseWriteReply);
+        assert_eq!(
+            write_section(&mut sim, Section::Lighting, &LIGHTS),
+            Err(WriteError::Incomplete(LinkError::Rejected))
+        );
+        assert_eq!(sim.lighting, [0xFF; 64]);
+    }
+
+    #[test]
+    fn a_section_whose_start_is_refused_is_unchanged() {
+        let mut sim = SimTransport::new();
+        sim.fault = Some(Fault::Reject(3));
+        assert_eq!(
+            write_section(&mut sim, Section::Lighting, &LIGHTS),
+            Err(WriteError::NotStarted(LinkError::Rejected))
+        );
+    }
+
+    #[test]
+    fn a_damaged_section_is_written_once_more() {
+        let mut sim = SimTransport::new();
+        sim.corrupt_writes = 1;
+        assert_eq!(write_section(&mut sim, Section::Lighting, &LIGHTS), Ok(()));
+        assert_eq!(ops(&sim).iter().filter(|o| **o == 0x13).count(), 2);
+    }
+
+    #[test]
+    fn unplugging_after_the_erase_is_incomplete() {
+        let mut sim = SimTransport::new();
+        sim.fault = Some(Fault::DisconnectAfter(2));
+        assert_eq!(
+            write_section(&mut sim, Section::Settings, &LIGHTS),
+            Err(WriteError::Incomplete(LinkError::Disconnected))
+        );
+    }
+
+    #[test]
+    fn the_clock_is_set_with_the_time_of_the_last_try() {
+        let mut sim = SimTransport::new();
+        sim.fault = Some(Fault::Reject(1));
+        let asked = std::cell::Cell::new(0);
+        set_clock(&mut sim, &|| {
+            asked.set(asked.get() + 1);
+            protocol::clock(2026, 12, 30, 14, 5, asked.get(), 3)
+        })
+        .unwrap();
+        assert_eq!(sim.clock, Some(protocol::clock(2026, 12, 30, 14, 5, 1, 3)));
+        assert_eq!(ops(&sim), [0x18, 0x18, 0x28, 0x02]);
+        assert!(sim.waited_ms > 2000);
     }
 
     #[test]

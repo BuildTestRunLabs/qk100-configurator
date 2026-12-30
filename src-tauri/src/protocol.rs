@@ -46,10 +46,34 @@ pub fn read_request(s: Section) -> Payload {
     p
 }
 
-pub fn write_keymap_request(layer: u8) -> Payload {
-    let mut p = command(0x11);
-    p[2] = layer;
-    p[8] = 3;
+/// Only key layers, lighting and settings can be written.
+pub fn write_request(s: Section) -> Payload {
+    let mut p = command(match s {
+        Section::Keymap(_) => 0x11,
+        Section::Lighting => 0x13,
+        Section::Settings => 0x17,
+        Section::DeviceInfo | Section::Macros => unreachable!("the app never writes these"),
+    });
+    if let Section::Keymap(layer) = s {
+        p[2] = layer;
+    }
+    p[8] = s.packets();
+    p
+}
+
+pub fn clock_request() -> Payload {
+    let mut p = command(0x28);
+    p[8] = 1;
+    p
+}
+
+/// The packet that sets the clock. Weekday 0 is Sunday.
+/// `5A` in byte 2 means "set the time". In byte 0 it would also change the screen.
+pub fn clock(year: u16, month: u8, day: u8, hour: u8, minute: u8, second: u8, weekday: u8) -> Payload {
+    let mut p = [0; 64];
+    p[2..9].copy_from_slice(&[0x5A, (year % 100) as u8, month, day, hour, minute, second]);
+    p[10] = weekday;
+    p[62..].copy_from_slice(&[0xAA, 0x55]);
     p
 }
 
@@ -105,11 +129,30 @@ mod tests {
         let m = read_request(Section::Macros);
         assert_eq!((m[1], m[8]), (0x14, 48));
         assert_eq!(read_request(Section::Settings)[1], 0x16);
-        let w = write_keymap_request(3);
+        let w = write_request(Section::Keymap(3));
         assert_eq!((w[1], w[2], w[8]), (0x11, 3, 3));
         assert_eq!(begin()[..2], [0x04, 0x18]);
         assert_eq!(commit()[..2], [0x04, 0x02]);
         assert_eq!(finish()[..2], [0x04, 0xF0]);
+    }
+
+    #[test]
+    fn section_write_requests() {
+        for (section, op) in [(Section::Lighting, 0x13), (Section::Settings, 0x17)] {
+            let mut expected = [0; 64];
+            (expected[0], expected[1], expected[8]) = (0x04, op, 1);
+            assert_eq!(write_request(section), expected);
+        }
+        assert_eq!(clock_request()[..9], [0x04, 0x28, 0, 0, 0, 0, 0, 0, 1]);
+    }
+
+    #[test]
+    fn clock_packet() {
+        // Wednesday 2026-12-30, 14:05:09. Byte 0 stays 0: 5A there changes the screen.
+        let mut expected = [0; 64];
+        expected[2..11].copy_from_slice(&[0x5A, 26, 12, 30, 14, 5, 9, 0, 3]);
+        expected[62..].copy_from_slice(&[0xAA, 0x55]);
+        assert_eq!(clock(2026, 12, 30, 14, 5, 9, 3), expected);
     }
 
     #[test]
