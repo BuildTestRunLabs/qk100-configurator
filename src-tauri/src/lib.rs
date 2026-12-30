@@ -58,6 +58,8 @@ struct Shared {
     page_alive: AtomicBool,
     /// What went wrong while there was no window.
     notice: Mutex<Option<String>>,
+    /// The page let go of its window, so the app stays.
+    let_go: AtomicBool,
     /// Whether there is a tray icon to come back from.
     tray: AtomicBool,
     /// App data folder.
@@ -143,6 +145,7 @@ fn show_window(app: AppHandle) {
 fn close_window(app: AppHandle) {
     app.state::<Shared>().page_alive.store(false, Relaxed);
     if let Some(window) = app.get_webview_window("main") {
+        app.state::<Shared>().let_go.store(true, Relaxed);
         let _ = window.destroy();
     }
 }
@@ -294,6 +297,7 @@ pub fn run() {
                 preferences: Mutex::new(preferences.clone()),
                 page_alive: AtomicBool::new(false),
                 notice: Mutex::new(None),
+                let_go: AtomicBool::new(false),
                 tray: AtomicBool::new(false),
                 dir: dir.clone(),
             });
@@ -321,12 +325,20 @@ pub fn run() {
         .expect("error while running tauri application")
         .run(|app, event| {
             // Without a code, the last window has gone.
-            if let RunEvent::ExitRequested { code: None, api, .. } = event
-                && app.state::<Shared>().tray.load(Relaxed)
-            {
-                api.prevent_exit();
+            if let RunEvent::ExitRequested { code: None, api, .. } = event {
+                let shared = app.state::<Shared>();
+                let close_to_tray = shared.preferences.lock().unwrap().close_to_tray;
+                if stays_in_tray(shared.tray.load(Relaxed), shared.let_go.swap(false, Relaxed), close_to_tray) {
+                    api.prevent_exit();
+                }
             }
         });
+}
+
+/// Whether the app goes on without a window. A window closed before its page had loaded was not let
+/// go of by the page, so the user's choice decides.
+fn stays_in_tray(tray: bool, let_go: bool, close_to_tray: bool) -> bool {
+    tray && (let_go || close_to_tray)
 }
 
 #[cfg(test)]
@@ -339,6 +351,18 @@ mod tests {
         assert!(explorer().is_file(), "{:?}", explorer());
     }
 
+    #[test]
+    fn a_closed_window_leaves_the_app_in_the_tray_only_if_wanted() {
+        for (tray, let_go, close_to_tray, stays) in [
+            (true, false, true, true),
+            (true, false, false, false),
+            (true, true, false, true),
+            (false, true, true, false),
+        ] {
+            assert_eq!(stays_in_tray(tray, let_go, close_to_tray), stays, "{tray} {let_go} {close_to_tray}");
+        }
+    }
+
     /// The TypeScript file holds this JSON, and `npm run check` checks it against the UI's types.
     #[test]
     fn the_state_sent_to_the_ui_matches_its_types() {
@@ -348,9 +372,10 @@ mod tests {
             layers: std::array::from_fn(|i| vec![i as u8]),
             programmed: [false, true, false, false],
             lighting: None,
+            lighting_saved: false,
             settings: None,
         };
-        let later = Snapshot { lighting: Some(vec![4]), settings: Some(vec![5]), ..snapshot.clone() };
+        let later = Snapshot { lighting: Some(vec![4]), lighting_saved: true, settings: Some(vec![5]), ..snapshot.clone() };
         let states = [
             AppState { connection: Connection::Disconnected, snapshot: None },
             AppState { connection: Connection::VendorAppRunning, snapshot: None },

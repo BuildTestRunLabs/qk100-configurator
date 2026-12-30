@@ -11,6 +11,7 @@ use crate::apply::{ApplyError, BACKUPS, KeyEdit, LIGHTING, SETTINGS, apply, forg
 use crate::backup::{prune, read_keys};
 use crate::device::{read_section, set_clock};
 use crate::keymap::Layer;
+use crate::lights::written;
 use crate::preferences::Preferences;
 use crate::protocol::{self, Payload, Section};
 use crate::transport::{LinkError, Transport};
@@ -52,6 +53,9 @@ pub struct Snapshot {
     pub programmed: [bool; 4],
     /// Bytes in effect. None until read, which happens after the keys are shown.
     pub lighting: Option<Vec<u8>>,
+    /// Whether a PC ever saved the lighting. If not, `lighting` holds starting values.
+    #[serde(rename = "lightingSaved")]
+    pub lighting_saved: bool,
     pub settings: Option<Vec<u8>>,
 }
 
@@ -177,6 +181,7 @@ impl<H: Host> Worker<H> {
         match result {
             Ok(mut snapshot) => {
                 if let Some(old) = self.snapshot.take() {
+                    snapshot.lighting_saved = old.lighting_saved;
                     (snapshot.lighting, snapshot.settings) = (old.lighting, old.settings);
                 }
                 self.snapshot = Some(snapshot);
@@ -193,13 +198,14 @@ impl<H: Host> Worker<H> {
             let mut t = Watched { link, host: &*self.host, ended: false };
             let mut part = |s, layer| {
                 let raw = read_section(&mut t, s)?;
-                in_effect(&self.dir, layer, &raw).ok_or(LinkError::Corrupt)
+                Ok((in_effect(&self.dir, layer, &raw).ok_or(LinkError::Corrupt)?, written(s, &raw)))
             };
             Ok((part(Section::Lighting, LIGHTING)?, part(Section::Settings, SETTINGS)?))
         });
         match result {
-            Ok((lighting, settings)) => {
+            Ok(((lighting, saved), (settings, _))) => {
                 if let Some(s) = &mut self.snapshot {
+                    s.lighting_saved = saved;
                     (s.lighting, s.settings) = (Some(lighting), Some(settings));
                 }
                 Connection::Ready
@@ -229,6 +235,8 @@ impl<H: Host> Worker<H> {
         self.writable()?;
         let host = self.host.clone();
         let dir = self.dir.clone();
+        // A save also repairs lighting that an earlier one damaged.
+        let lights = edits.iter().any(|e| e.layer == LIGHTING) || unfinished(&dir).is_some_and(|u| u.before.contains_key(&LIGHTING));
         let result = match host.open() {
             // Not `Watched`: it may end a transfer partway, which would leave a layer erased.
             Ok(mut link) => apply(link.as_mut(), &dir, edits, &|| host.vendor_app_running(), &mut |done, total| {
@@ -244,6 +252,7 @@ impl<H: Host> Worker<H> {
                 if let Some(s) = &mut self.snapshot {
                     s.layers = [a, b, c, d];
                     s.programmed = programmed(&s.layers);
+                    s.lighting_saved |= lights;
                     (s.lighting, s.settings) = (Some(lighting), Some(settings));
                 }
                 self.prune();
@@ -356,6 +365,7 @@ fn read_all(t: &mut dyn Transport, dir: &Path) -> Result<Snapshot, LinkError> {
         programmed: programmed(&layers),
         layers,
         lighting: None,
+        lighting_saved: false,
         settings: None,
     })
 }
@@ -634,6 +644,22 @@ mod tests {
         assert_eq!(effect(&w), 4);
         w.tick();
         assert_eq!(effect(&w), 1);
+    }
+
+    #[test]
+    fn a_keyboard_never_lit_from_a_pc_is_told_apart() {
+        let lit = |w: &Worker<FakeHost>| w.snapshot().unwrap().lighting_saved;
+        let (host, mut w) = plugged_in();
+        host.0.lock().unwrap().lighting = Some([0xFF; 64]);
+        settle(&mut w);
+        assert!(!lit(&w));
+        save(&mut w, &[KeyEdit { layer: 0, position: 5, code: 9 }]).0.unwrap();
+        assert!(!lit(&w), "keys only");
+        save(&mut w, &[KeyEdit { layer: crate::apply::LIGHTING, position: 0, code: 4 }]).0.unwrap();
+        assert!(lit(&w));
+        w.refresh();
+        settle(&mut w);
+        assert!(lit(&w), "read back");
     }
 
     #[test]

@@ -16,6 +16,12 @@ pub fn allowed(s: Section, position: u8, value: u8) -> bool {
     }
 }
 
+/// Whether the section was ever written.
+pub fn written(s: Section, raw: &[u8]) -> bool {
+    let mark = if s == Section::Lighting { 14 } else { 62 };
+    raw[mark..mark + 2] == [0xAA, 0x55]
+}
+
 /// The stored bytes, or starting values if the section was never written. A stored value that is
 /// not safe is replaced too, so it is never sent back.
 pub fn in_effect(s: Section, raw: &[u8]) -> Vec<u8> {
@@ -31,7 +37,7 @@ pub fn in_effect(s: Section, raw: &[u8]) -> Vec<u8> {
         62
     };
     start[mark..mark + 2].copy_from_slice(&[0xAA, 0x55]);
-    if raw[mark..mark + 2] != [0xAA, 0x55] {
+    if !written(s, raw) {
         return start;
     }
     let mut now = raw.to_vec();

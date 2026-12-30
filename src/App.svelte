@@ -35,7 +35,7 @@
   import Backups from "./lib/Backups.svelte";
   import ChangeBar from "./lib/ChangeBar.svelte";
   import Confirm from "./lib/Confirm.svelte";
-  import { LIGHTING, SETTINGS, count, sectionsOf } from "./lib/device";
+  import { EFFECT, LIGHTING, SETTINGS, count, sectionsOf } from "./lib/device";
   import * as draft from "./lib/draft";
   import { closeAction, fillFrom, mediaKeys, mediaMode, needsConfirm, warnings, type MediaMode } from "./lib/guards";
   import { label } from "./lib/keycodes";
@@ -275,6 +275,10 @@
     snapshot && !snapshot.writable ? "This firmware is view only" : saving || connection.state !== "ready" ? "The keyboard is not ready" : null,
   );
 
+  let againBlocked = $derived(
+    unfinished || changes.some((e) => e.layer === LIGHTING) ? "Select Apply instead" : saving ? "The keyboard is not ready" : blocked,
+  );
+
   function change(list: KeyEdit[]) {
     if (!saved) return;
     const read = saved;
@@ -349,20 +353,22 @@
       title: "Apply these changes?",
       lines: [...risks, "You can still use the mouse to change this back."],
       action: "Apply anyway",
-      onaction: save,
+      onaction: () => void save(),
     };
   }
 
   function withEdits(s: Snapshot, list: KeyEdit[]): Snapshot {
     const now = draft.put(sectionsOf(s), list);
-    return { ...s, layers: now.slice(0, 4), lighting: s.lighting && now[LIGHTING], settings: s.settings && now[SETTINGS] };
+    return { ...s, layers: now.slice(0, 4), lighting: s.lighting && now[LIGHTING], lightingSaved: s.lightingSaved || list.some((e) => e.layer === LIGHTING), settings: s.settings && now[SETTINGS] };
   }
 
-  async function save() {
-    if (saving || blocked || (!changes.length && !unfinished)) return;
+  /** Lighting that is asked for is written even if it is the same. */
+  const sendAgain = () => save([{ layer: LIGHTING, position: EFFECT, code: saved![LIGHTING][EFFECT] }]);
+
+  async function save(sent = changes) {
+    if (saving || blocked || (!sent.length && !unfinished)) return;
     saving = true;
     message = null;
-    const sent = changes;
     try {
       await applyKeys(sent);
       // The keyboard's own report can arrive after this.
@@ -426,7 +432,15 @@
               : "Not read yet. It appears here once the keyboard is connected."}
         </p>
       {:else if part === LIGHTING}
-        <LightBar now={layers[part]} saved={saved[part]} disabled={!snapshot?.writable} onedit={change} />
+        <LightBar
+          now={layers[part]}
+          saved={saved[part]}
+          everSaved={!!snapshot?.lightingSaved}
+          disabled={!snapshot?.writable}
+          {againBlocked}
+          onedit={change}
+          onagain={sendAgain}
+        />
       {:else}
         <Settings now={layers[part]} disabled={!snapshot?.writable} {clockBlocked} {options} onoption={setOption} onedit={change} onclock={setClockNow} />
       {/if}
@@ -466,10 +480,10 @@
             {const chosen = $derived(mediaMode(layers) === mode)}
             {const current = $derived(mediaMode(saved) === mode)}
             <label class={["card", { chosen }]}>
-              <input type="radio" name="media" checked={chosen} disabled={!factory.length} onchange={() => chooseMedia(mode)} aria-label={name} />
+              <input type="radio" name="media" checked={chosen} disabled={!factory.length} onchange={() => chooseMedia(mode)} aria-label={name} aria-describedby="about-{mode} state-{mode}" />
               <strong>{name}</strong>
-              <span>{about}</span>
-              {#if current}<em>On the keyboard now</em>{:else if chosen}<em>Not applied yet</em>{/if}
+              <span id="about-{mode}">{about}</span>
+              {#if current}<em id="state-{mode}">On the keyboard now</em>{:else if chosen}<em id="state-{mode}">Not applied yet</em>{/if}
             </label>
           {/each}
         </fieldset>

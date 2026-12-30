@@ -6,10 +6,15 @@
     /** Lighting bytes with the unsaved changes, and as saved. */
     now: number[];
     saved: number[];
+    /** Whether a PC ever saved the lighting. */
+    everSaved: boolean;
     disabled: boolean;
+    /** Why the saved look cannot be sent again now, or null. */
+    againBlocked: string | null;
     onedit: (edits: KeyEdit[]) => void;
+    onagain: () => void;
   }
-  let { now, saved, disabled, onedit }: Props = $props();
+  let { now, saved, everSaved, disabled, againBlocked, onedit, onagain }: Props = $props();
 
   let effect = $derived(effects.find((e) => e.value === now[EFFECT]));
   /** 0 for one colour, 1 for many. The choice counts only where the effect can do both. */
@@ -22,10 +27,12 @@
   {#each effects as { value, name, about }}
     {const chosen = $derived(now[EFFECT] === value)}
     <label class={["card", { chosen }]}>
-      <input type="radio" name="effect" checked={chosen} onchange={() => set(EFFECT, value)} aria-label={name} />
+      <input type="radio" name="effect" checked={chosen} onchange={() => set(EFFECT, value)} aria-label={name} aria-describedby="about-{value} state-{value}" />
       <strong>{name}</strong>
-      <span>{about}</span>
-      {#if saved[EFFECT] === value}<em>Last saved from a PC</em>{:else if chosen}<em>Not applied yet</em>{/if}
+      <span id="about-{value}">{about}</span>
+      {#if saved[EFFECT] === value}
+        {#if everSaved}<em id="state-{value}">Last saved from a PC</em>{/if}
+      {:else if chosen}<em id="state-{value}">Not applied yet</em>{/if}
     </label>
   {/each}
 </fieldset>
@@ -57,8 +64,12 @@
       </p>
     {/if}
   {/if}
+  <div class="row">
+    <span class="name" aria-hidden="true">Saved look</span>
+    <button disabled={againBlocked !== null} title={againBlocked} onclick={onagain}>Send again</button>
+  </div>
   <p class="hint">
-    Changes made with the keyboard's own keys do not appear here, and Apply replaces them. The keyboard stores one chosen colour; "Many
+    Changes made with the keyboard's own keys do not appear here, and Apply replaces them. "Send again" brings the saved look back. The keyboard stores one chosen colour; "Many
     colours" is its own fixed set. The white Caps Lock and Num Lock lights cover their side of the bar and follow its brightness. Their
     colour is fixed in the keyboard.
   </p>

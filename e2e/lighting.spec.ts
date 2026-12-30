@@ -103,6 +103,42 @@ test("every effect has the same colour choice, off where the keyboard cannot do 
   await expect(page.getByText("The keyboard stores one chosen colour")).toBeVisible();
 });
 
+test("a keyboard never lit from a PC does not claim to be", async ({ page }) => {
+  await light(page, { ...ready, snapshot: { ...snapshot, lightingSaved: false } });
+  await expect(effect(page, "Bright")).toBeChecked();
+  await expect(page.getByText("Last saved from a PC")).toHaveCount(0);
+  await effect(page, "Wave").check();
+  await button(page, "Apply").click();
+  await expect(page.locator("label", { hasText: "Wave" }).getByText("Last saved from a PC")).toBeVisible();
+});
+
+test("the saved look can be sent again, without the other changes", async ({ page }) => {
+  await open(page, ready);
+  await assign(page, "F12, F12", "vol+", "Vol+ (volume up)");
+  await button(page, "Light bar").click();
+  await button(page, "Send again").click();
+  await expect(page.getByText("Saved to the keyboard")).toBeVisible();
+  expect(await saves(page)).toEqual([[{ layer: 4, position: 0, code: 4 }]]);
+  await expect(page.getByText("1 unsaved change")).toBeVisible();
+  // Apply does it for a new look.
+  await effect(page, "Wave").check();
+  await expect(button(page, "Send again")).toBeDisabled();
+  await button(page, "Undo").click();
+  await expect(button(page, "Send again")).toBeEnabled();
+  await push(page, { ...ready, connection: { state: "disconnected" } });
+  await expect(button(page, "Send again")).toBeDisabled();
+});
+
+test("cards are described to screen readers", async ({ page }) => {
+  await open(page, ready);
+  await button(page, "Media keys").click();
+  await expect(effect(page, "Hold Fn")).toHaveAccessibleDescription(/^Fn with F7 to F12/);
+  await expect(effect(page, "No media keys")).toHaveAccessibleDescription(/without Fn\. On the keyboard now$/);
+  await button(page, "Light bar").click();
+  await expect(effect(page, "Wave")).toHaveAccessibleDescription("Colour moves along the bar");
+  await expect(effect(page, "Bright")).toHaveAccessibleDescription("Steady colour Last saved from a PC");
+});
+
 test("Scan says how to get one colour", async ({ page }) => {
   await light(page);
   const tip = page.getByText("A PC can only start it as a rainbow");

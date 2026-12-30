@@ -44,6 +44,7 @@ Change what your keys do, set the light bar, and set the keyboard's clock and sl
 ### Light bar
 - Six effects: Wave, Breathe, Cycle, Bright, Scan and Off.
 - Set colour, brightness and speed where the effect uses them.
+- Bring your saved look back after changing the lights with the keyboard's own keys.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/light-bar-dark.png">

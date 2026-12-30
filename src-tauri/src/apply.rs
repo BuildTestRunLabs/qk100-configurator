@@ -43,7 +43,7 @@ pub struct KeyEdit {
 /// A save that started and did not finish. A layer stays here until it is verified.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unfinished {
-    /// Bytes in effect before the save, because the keyboard may have lost them.
+    /// Bytes in effect before the save, for the layers the keyboard may have lost.
     pub before: BTreeMap<u8, Vec<u8>>,
     /// The changes wanted on those layers.
     pub edits: Vec<KeyEdit>,
@@ -143,24 +143,39 @@ pub fn apply(
         )
     });
     // The keyboard replaces a damaged layer with the factory one, but not damaged lighting or settings.
+    // The keyboard's own keys change the lights without changing what is stored, so lighting that was
+    // asked for is written even if it is the same.
+    let again = |i: usize| i == LIGHTING as usize && edits.iter().any(|e| e.layer == LIGHTING);
     let changed: Vec<usize> = (0..6)
-        .filter(|&i| effective(i as u8, &stored[i]).as_ref() != Some(&wanted[i]) || (i > 3 && damaged(i)))
+        .filter(|&i| effective(i as u8, &stored[i]).as_ref() != Some(&wanted[i]) || (i > 3 && damaged(i)) || again(i))
         .collect();
     let mut record = Unfinished {
         before: changed.iter().map(|&i| (i as u8, base[i].clone())).collect(),
         edits: edits.iter().filter(|e| changed.contains(&(e.layer as usize))).copied().collect(),
     };
+    // The save ends early: what it did not reach is as the keyboard has it, and another program may change it.
+    let keep_damaged = |cut_off: Option<u8>, record: &mut Unfinished| {
+        record.before.retain(|&n, _| damaged(n as usize) || cut_off == Some(n));
+        // If this fails, the old record still covers the damaged layers.
+        let _ = backup::write_json(&dir.join(UNFINISHED), record);
+    };
     for (done, &i) in changed.iter().enumerate() {
         progress(done, changed.len());
         if stop() {
+            if done > 0 {
+                keep_damaged(None, &mut record);
+            }
             return Err(ApplyError::Stopped((done > 0).then_some(i as u8)));
         }
         if done == 0 {
             backup::write_json(&dir.join(UNFINISHED), &record).map_err(|e| ApplyError::Backup(e.to_string()))?;
         }
         write_section(t, section(i as u8), &wanted[i]).map_err(|e| {
-            if done == 0 && earlier.is_none() && matches!(e, WriteError::NotStarted(_)) {
+            let started = !matches!(e, WriteError::NotStarted(_));
+            if done == 0 && earlier.is_none() && !started {
                 forget_unfinished(dir);
+            } else {
+                keep_damaged(started.then_some(i as u8), &mut record);
             }
             match e {
                 WriteError::NotStarted(LinkError::Disconnected)
@@ -207,7 +222,7 @@ fn valid(e: &KeyEdit) -> bool {
 pub fn unfinished(dir: &Path) -> Option<Unfinished> {
     let record: Unfinished = serde_json::from_slice(&fs::read(dir.join(UNFINISHED)).ok()?).ok()?;
     let whole = record.before.iter().all(|(&i, bytes)| i <= SETTINGS && bytes.len() == section(i).packets() as usize * 64);
-    (whole && record.edits.iter().all(valid) && !record.before.is_empty()).then_some(record)
+    (whole && record.edits.iter().all(valid) && !(record.before.is_empty() && record.edits.is_empty())).then_some(record)
 }
 
 pub fn forget_unfinished(dir: &Path) {
@@ -340,11 +355,14 @@ mod tests {
     }
 
     #[test]
-    fn unchanged_lighting_is_not_written() {
+    fn only_lighting_is_written_again_unchanged() {
         let dir = Folder::new("unchanged");
         let mut sim = SimTransport::new();
-        run(&mut sim, &dir, &[e(1, 13, 0xB9), e(LIGHTING, 9, 3)]).unwrap();
+        sim.lighting = lit();
+        run(&mut sim, &dir, &[e(1, 13, 0xB9), e(SETTINGS, 6, 1)]).unwrap();
         assert_eq!(write_ops(&sim), [0x11]);
+        run(&mut sim, &dir, &[e(LIGHTING, 0, 4)]).unwrap();
+        assert_eq!((write_ops(&sim), sim.lighting), (vec![0x11, 0x13], lit()));
     }
 
     #[test]
@@ -401,6 +419,30 @@ mod tests {
         .map(drop);
         assert_eq!(result, Err(ApplyError::Stopped(Some(1))));
         assert_eq!((sim.layers[0][5], sim.layers[1]), (9, [0; 192]));
+    }
+
+    /// What another program saves after an interrupted save is what the keyboard holds.
+    #[test]
+    fn what_a_save_did_not_reach_is_read_from_the_keyboard() {
+        let edits = [e(0, 5, 9), e(1, 5, 9), e(LIGHTING, 9, 5)];
+        let mut whole = SimTransport::new();
+        run(&mut whole, &Folder::new("whole"), &edits).unwrap();
+        let request = whole.sent.iter().position(|p| p[..2] == [0x04, 0x11]).unwrap() as u32;
+        for unplugged in [false, true] {
+            let dir = Folder::new("reach");
+            let mut sim = SimTransport::new();
+            sim.fault = unplugged.then_some(Fault::DisconnectAfter(request + 2));
+            let started = Cell::new(false);
+            apply(&mut sim, &dir.0, &edits, &|| started.get(), &mut |done, _| started.set(done > 0)).unwrap_err();
+            let left = unfinished(&dir.0).unwrap();
+            assert_eq!(left.before.contains_key(&0), unplugged, "only the layer that was cut off is damaged");
+            assert_eq!(left.edits, edits[usize::from(!unplugged)..]);
+            assert_eq!(in_effect(&dir.0, LIGHTING, &lit()).unwrap(), lit());
+            sim.fault = None;
+            sim.lighting = lit();
+            run(&mut sim, &dir, &[]).unwrap();
+            assert_eq!((sim.lighting, unfinished(&dir.0)), (lit(), None));
+        }
     }
 
     #[test]

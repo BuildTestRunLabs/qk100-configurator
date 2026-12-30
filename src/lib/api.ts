@@ -29,6 +29,8 @@ export interface Snapshot {
   programmed: boolean[];
   /** 64 bytes each. Null until read, just after the keys. */
   lighting: number[] | null;
+  /** Whether a PC ever saved the lighting. If not, `lighting` holds starting values. */
+  lightingSaved: boolean;
   settings: number[] | null;
 }
 

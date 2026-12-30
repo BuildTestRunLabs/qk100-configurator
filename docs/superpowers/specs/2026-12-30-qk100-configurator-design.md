@@ -130,7 +130,7 @@ A UI test must cover each rule, including pressing Esc on every pop-up while the
 
 - Sleep after 1, 2, 5 or 10 minutes (wireless only), clock, 12/24-hour, date order. No key response level: the firmware does not appear to use the value.
 - Clock sync is on unless turned off. It runs on connect and hourly while the app is running, also in the tray; a failed sync is tried again after 5 minutes. It must not change the sleep or response settings (see 5.5).
-- Close to the tray (on), minimise to the tray (off), start with Windows (off), as in SockWatch. Without a tray icon, closing quits. In the tray the window is let go of to free its memory, unless it holds unsaved changes or a save is running; then it is only hidden. Unsaved changes are also kept on disk, for a shutdown.
+- Close to the tray (on), minimise to the tray (off), start with Windows (off), as in SockWatch. Without a tray icon, closing quits. A window closed before its page has loaded follows the same choice. In the tray the window is let go of to free its memory, unless it holds unsaved changes or a save is running; then it is only hidden. Unsaved changes are also kept on disk, for a shutdown.
 - Backups to keep: all (default) or the newest 1 to 999. Deletes after a good save, never the newest, never while a save is unfinished, and asks before a new number deletes any.
 - Import from QK Config, export and import a profile file, restore defaults.
 
@@ -256,7 +256,8 @@ Rules:
 - Clock sync stays off until its packet has passed the hardware check.
 - The device is polled once a second for connection changes.
 - Before the first write, every readable section is saved as a backup the user can restore.
-- The firmware erases a section when a write command arrives, before the data. The app keeps the old and new contents on disk until the write is verified, so an interrupted write can be repeated.
+- The firmware erases a section when a write command arrives, before the data. The app keeps the old and new contents on disk until the write is verified, so an interrupted write can be repeated. Layers the write did not reach are read from the keyboard again, because another program may have changed them.
+- The keyboard's own keys change the lights but not the stored lighting. "Send again" writes the saved lighting once more, unchanged.
 - "Restore default keys" uses the bundled default map (5.7). "Restore backup" uses the layers saved on first connect. They are separate actions.
 - A keymap write starts from the bytes just read, changes only the edited positions, and reads the layer back to verify.
 - Unplugging mid-transfer ends the transaction with an error. Reconnecting starts from a fresh read.

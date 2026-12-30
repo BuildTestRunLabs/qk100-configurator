@@ -28,6 +28,7 @@ Key layers, factory keymap and physical layout. Data files are in `src-tauri/dat
 | Symbol | Purpose |
 |--------|---------|
 | `allowed` | Whether a lighting or settings value is safe to write |
+| `written` | Whether the section was ever written |
 | `in_effect` | The stored section, or starting values if it was never written |
 
 ## src-tauri/src/transport.rs
@@ -79,7 +80,7 @@ Transactions with the keyboard.
 | `ApplyError` | Its text is what the user reads |
 | `LIGHTING`, `SETTINGS` | Layer numbers 4 and 5 in edits and saves |
 | `effective`, `in_effect` | Stored bytes as the keyboard uses them; what an unfinished save may have damaged shows its bytes from before |
-| `Unfinished`, `unfinished`, `forget_unfinished` | The record of a save that did not finish, kept until each layer is verified |
+| `Unfinished`, `unfinished`, `forget_unfinished` | The record of a save that did not finish: bytes from before for damaged layers, and all changes still wanted |
 
 ## src-tauri/src/worker.rs
 The only owner of the keyboard. Runs on its own thread.
@@ -146,7 +147,7 @@ Tauri setup, the commands, the `state` event, minimising to the tray, and stayin
 | `colourOf`, `colourEdits`, `count` | Colour bytes to and from `#rrggbb`; changes as the user counts them |
 
 ## src/lib/LightBar.svelte, Settings.svelte
-The two pages. They show draft bytes and report edits; the clock row acts at once.
+The two pages. They show draft bytes and report edits; the clock row and "Send again" act at once.
 
 ## src/lib/AppOptions.svelte
 Tray and start-with-Windows choices on the Settings page; they work without a keyboard.

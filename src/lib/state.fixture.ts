@@ -13,6 +13,7 @@ export const states: AppState[] = [
       "layers": [[0], [1], [2], [3]],
       "programmed": [false, true, false, false],
       "lighting": null,
+      "lightingSaved": false,
       "settings": null
     }
   },
@@ -24,6 +25,7 @@ export const states: AppState[] = [
       "layers": [[0], [1], [2], [3]],
       "programmed": [false, true, false, false],
       "lighting": [4],
+      "lightingSaved": true,
       "settings": [5]
     }
   },

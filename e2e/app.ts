@@ -16,6 +16,7 @@ export const snapshot = {
   layers,
   programmed: [false, false, false, false],
   lighting,
+  lightingSaved: true,
   settings,
 };
 export const ready = { connection: { state: "ready" }, snapshot };

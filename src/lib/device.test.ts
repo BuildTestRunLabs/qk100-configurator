@@ -8,7 +8,7 @@ const bytes = (values: Record<number, number>) => Array.from({ length: 64 }, (_,
 const lighting = bytes({ 0: 4, 1: 255, 9: 1, 10: 3, 14: 0xaa, 15: 0x55 });
 const settings = bytes({ 6: 2, 7: 7, 8: 2, 62: 0xaa, 63: 0x55 });
 const layers = [0, 1, 2, 3].map((l) => Array.from({ length: 192 }, () => 10 + l));
-const snapshot = { revision: 0x127, writable: true, layers, programmed: [], lighting, settings };
+const snapshot = { revision: 0x127, writable: true, layers, programmed: [], lighting, lightingSaved: true, settings };
 const e = (layer: number, position: number, code: number): KeyEdit => ({ layer, position, code });
 
 test("a colour survives the trip to bytes and back", () => {
