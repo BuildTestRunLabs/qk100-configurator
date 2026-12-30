@@ -2,6 +2,9 @@
 $ErrorActionPreference = 'Stop'
 Set-Location "$PSScriptRoot\.."
 
+node scripts\licences.mjs
+if ($LASTEXITCODE) { throw 'The licence notices could not be made.' }
+
 # Rust writes source paths into the app, and they hold the user name. The last match wins.
 $env:CARGO_ENCODED_RUSTFLAGS = @(
     "--remap-path-prefix=$env:USERPROFILE=home"
@@ -20,6 +23,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 Get-ChildItem $out | Remove-Item
 Copy-Item "$built\qk100-configurator.exe" "$out\qk100-configurator-$version.exe"
 Copy-Item "$built\bundle\nsis\QK100 Configurator_${version}_x64-setup.exe" "$out\qk100-configurator-$version-setup.exe"
+Copy-Item THIRD-PARTY-LICENSES.txt $out
 
 foreach ($file in Get-ChildItem $out) {
     # Without the zero bytes, 16-bit text is found too.

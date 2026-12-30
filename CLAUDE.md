@@ -90,6 +90,6 @@ Keep these files current whenever code changes:
 | Function added, renamed, moved, or removed | `CODE_INDEX.md` — update or add the entry with correct `file:line` |
 | New source file added | `CODE_INDEX.md` — add a section; `CLAUDE.md` Architecture Summary — add the file |
 | Architecture or pipeline changes | `CLAUDE.md` Architecture Summary |
-| New dependency | `CLAUDE.md`, What This Is |
+| New dependency | `CLAUDE.md`, What This Is; run `node scripts/licences.mjs` for `THIRD-PARTY-LICENSES.txt` |
 
 Do not wait until the end of a task — update documentation as part of the same change.

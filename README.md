@@ -131,4 +131,4 @@ npm run e2e                                       # browser tests
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The open source code inside the app has its own licences, listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

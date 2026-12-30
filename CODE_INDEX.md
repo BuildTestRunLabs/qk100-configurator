@@ -177,3 +177,6 @@ Window layout, the draft, and the save flow: `pick` and `reset` edit the draft, 
 
 ## scripts/release.ps1
 Builds the release files into `target/release-files`: the app, the installer and their checksums. It takes the user name out of the source paths Rust writes into the app, and stops if the name is still found. Publishes nothing.
+
+## scripts/licences.mjs
+Writes `THIRD-PARTY-LICENSES.txt` from the packages linked into the app, and stops if one has no licence text. `scripts/licences/` holds the texts that packages leave out.

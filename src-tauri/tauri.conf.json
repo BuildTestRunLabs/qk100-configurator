@@ -29,6 +29,10 @@
   "bundle": {
     "active": true,
     "publisher": "BuildTestRunLabs",
+    "resources": {
+      "../LICENSE": "LICENSE.txt",
+      "../THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt"
+    },
     "targets": [
       "nsis"
     ],
