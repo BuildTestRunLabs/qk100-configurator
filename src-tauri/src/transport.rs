@@ -1,6 +1,19 @@
 //! Moving packets to and from a keyboard.
 
+use std::ffi::CString;
+use std::time::Duration;
+
+use hidapi::{HidApi, HidDevice};
+
 use crate::protocol::Payload;
+
+const VID: u16 = 0x05AC;
+const PID: u16 = 0x024F;
+const PRODUCT: &str = "QK100";
+/// Usage page and usage of the interface that takes commands.
+const COMMANDS: (u16, u16) = (0xFF13, 0x01);
+/// Usage page and usage of the interface that takes screen data.
+const SCREEN: (u16, u16) = (0xFF68, 0x61);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkError {
@@ -15,4 +28,140 @@ pub trait Transport: Send {
     fn send(&mut self, p: &Payload) -> Result<(), LinkError>;
     fn receive(&mut self) -> Result<Payload, LinkError>;
     fn pause(&self, ms: u64);
+}
+
+/// One HID interface as listed by the system.
+#[derive(Debug, Clone)]
+pub struct Candidate {
+    pub vid: u16,
+    pub pid: u16,
+    pub product: String,
+    pub usage_page: u16,
+    pub usage: u16,
+    pub path: CString,
+}
+
+/// Other QK models share the USB ID, so the product name and both interfaces must match too.
+pub fn pick_command_interface(all: &[Candidate]) -> Option<&Candidate> {
+    let find = |(page, usage)| {
+        all.iter().find(|c| {
+            (c.vid, c.pid) == (VID, PID)
+                && c.product == PRODUCT
+                && (c.usage_page, c.usage) == (page, usage)
+        })
+    };
+    find(SCREEN).and(find(COMMANDS))
+}
+
+fn list(api: &HidApi) -> Vec<Candidate> {
+    api.device_list()
+        .map(|d| Candidate {
+            vid: d.vendor_id(),
+            pid: d.product_id(),
+            product: d.product_string().unwrap_or_default().to_owned(),
+            usage_page: d.usage_page(),
+            usage: d.usage(),
+            path: d.path().to_owned(),
+        })
+        .collect()
+}
+
+/// Whether a QK100 is plugged in. Sends nothing to it.
+pub fn keyboard_present() -> bool {
+    HidApi::new().is_ok_and(|api| pick_command_interface(&list(&api)).is_some())
+}
+
+pub struct HidTransport {
+    device: HidDevice,
+}
+
+impl HidTransport {
+    pub fn open() -> Result<HidTransport, LinkError> {
+        let api = HidApi::new().map_err(|_| LinkError::Disconnected)?;
+        let all = list(&api);
+        let found = pick_command_interface(&all).ok_or(LinkError::Disconnected)?;
+        let device = api
+            .open_path(&found.path)
+            .map_err(|_| LinkError::Disconnected)?;
+        Ok(HidTransport { device })
+    }
+}
+
+impl Transport for HidTransport {
+    fn send(&mut self, p: &Payload) -> Result<(), LinkError> {
+        let mut report = [0; 65];
+        report[1..].copy_from_slice(p);
+        self.device
+            .send_feature_report(&report)
+            .map_err(|_| LinkError::Disconnected)
+    }
+
+    fn receive(&mut self) -> Result<Payload, LinkError> {
+        let mut report = [0; 65];
+        self.device
+            .get_feature_report(&mut report)
+            .map_err(|_| LinkError::Disconnected)?;
+        Ok(std::array::from_fn(|i| report[i + 1]))
+    }
+
+    fn pause(&self, ms: u64) {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+}
+
+/// Whether QK Config is running. Two programs sending commands could corrupt a transfer.
+pub fn vendor_app_running() -> bool {
+    process_running("DeviceDriver.exe")
+}
+
+fn process_running(name: &str) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
+
+    // SAFETY: the snapshot handle is checked and closed, and dwSize is set as the API requires.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+        let mut found = false;
+        while more && !found {
+            let len = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(0);
+            found = String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case(name);
+            more = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+        found
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn c(product: &str, usage_page: u16, usage: u16) -> Candidate {
+        Candidate { vid: 0x05AC, pid: 0x024F, product: product.into(), usage_page, usage, path: Default::default() }
+    }
+
+    #[test]
+    fn accepts_only_a_complete_qk100() {
+        let ok = [c("QK100", 0xFF68, 0x61), c("QK100", 0xFF13, 1)];
+        assert_eq!(pick_command_interface(&ok).unwrap().usage_page, 0xFF13);
+        assert!(pick_command_interface(&[c("QK75N", 0xFF68, 0x61), c("QK75N", 0xFF13, 1)]).is_none());
+        assert!(pick_command_interface(&[c("QK100", 0xFF13, 1)]).is_none());
+        assert!(pick_command_interface(&[]).is_none());
+        let mut other_vendor = ok;
+        other_vendor.iter_mut().for_each(|c| c.vid = 0x1234);
+        assert!(pick_command_interface(&other_vendor).is_none());
+    }
+
+    #[test]
+    fn finds_a_running_program_by_name() {
+        let me = std::env::current_exe().unwrap();
+        assert!(process_running(&me.file_name().unwrap().to_string_lossy().to_uppercase()));
+        assert!(!process_running("no-such-program.exe"));
+    }
 }

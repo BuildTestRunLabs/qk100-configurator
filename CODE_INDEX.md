@@ -24,7 +24,18 @@ Key layers, factory keymap and physical layout. Data files are in `src-tauri/dat
 | `factory`, `layout` | Bundled factory codes and key shapes |
 
 ## src-tauri/src/transport.rs
-`Transport` trait and `LinkError`.
+Finding, opening and talking to a real keyboard.
+
+| Symbol | Purpose |
+|--------|---------|
+| `Transport`, `LinkError` | What a keyboard link must do, and how it fails |
+| `pick_command_interface` | Accepts only a complete QK100 |
+| `keyboard_present` | Whether one is plugged in; sends nothing |
+| `HidTransport` | The real USB link |
+| `vendor_app_running` | Whether QK Config is open |
+
+## src-tauri/src/bin/probe.rs
+Command-line hardware checks. Small; read the whole file.
 
 ## src-tauri/src/sim.rs
 Test-only. `SimTransport` is an in-memory QK100; `Fault` makes it reject commands or unplug.

@@ -79,9 +79,9 @@ pub struct DeviceInfo {
 pub fn parse_device_info(data: &[u8]) -> Option<DeviceInfo> {
     let word = |i: usize| Some(u16::from_le_bytes([*data.get(i)?, *data.get(i + 1)?]));
     Some(DeviceInfo {
-        vid: word(0)?,
-        pid: word(2)?,
-        revision: word(4)?,
+        vid: word(4)?,
+        pid: word(6)?,
+        revision: word(8)?,
     })
 }
 
@@ -117,7 +117,7 @@ mod tests {
 
     #[test]
     fn device_info_from_the_firmware_image() {
-        let d = parse_device_info(&[0xAC, 0x05, 0x4F, 0x02, 0x27, 0x01, 0xFF, 0xFF]).unwrap();
+        let d = parse_device_info(&[0x40, 0x30, 0, 0, 0xAC, 0x05, 0x4F, 0x02, 0x27, 0x01]).unwrap();
         assert_eq!((d.vid, d.pid, d.revision), (0x05AC, 0x024F, 0x0127));
         assert!(parse_device_info(&[0xAC]).is_none());
     }

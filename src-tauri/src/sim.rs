@@ -52,7 +52,7 @@ impl SimTransport {
         let (data, limit) = match p[1] {
             0x02 | 0x18 | 0xF0 => return Some(Vec::new()),
             0x05 => {
-                let mut info = vec![0xAC, 0x05, 0x4F, 0x02];
+                let mut info = vec![0x40, 0x30, 0, 0, 0xAC, 0x05, 0x4F, 0x02];
                 info.extend(self.revision.to_le_bytes());
                 info.resize(64, 0xFF);
                 (info, 1)
