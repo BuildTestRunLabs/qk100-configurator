@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::device::{read_layer, read_section};
-use crate::protocol::{Section, parse_device_info};
+use crate::backup::capture;
+use crate::keymap::Layer;
 use crate::transport::{LinkError, Transport};
 
 /// The firmware revision this app was checked against. Others are view-only.
@@ -119,22 +119,22 @@ impl<H: Host> Worker<H> {
 }
 
 fn read_all(t: &mut dyn Transport) -> Result<Snapshot, LinkError> {
-    let info = parse_device_info(&read_section(t, Section::DeviceInfo)?).ok_or(LinkError::Corrupt)?;
-    let mut layers: [Vec<u8>; 4] = Default::default();
+    let raw = capture(t)?;
+    let mut layers = raw.layers;
     let mut programmed = [false; 4];
-    for i in 0..4 {
-        let layer = read_layer(t, i as u8)?;
+    for (i, codes) in layers.iter_mut().enumerate() {
+        let layer = Layer::from_bytes(codes).ok_or(LinkError::Corrupt)?;
         programmed[i] = layer.is_programmed();
-        layers[i] = layer.effective(i).0.to_vec();
+        *codes = layer.effective(i).0.to_vec();
     }
     Ok(Snapshot {
-        revision: info.revision,
-        writable: info.revision == SUPPORTED_REVISION,
+        revision: raw.revision,
+        writable: raw.revision == SUPPORTED_REVISION,
         layers,
         programmed,
-        lighting: read_section(t, Section::Lighting)?,
-        settings: read_section(t, Section::Settings)?,
-        macros: read_section(t, Section::Macros)?,
+        lighting: raw.lighting,
+        settings: raw.settings,
+        macros: raw.macros,
     })
 }
 

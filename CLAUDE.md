@@ -61,6 +61,7 @@ npm run e2e                                            # UI browser tests
 - `src-tauri/src/keymap.rs`, `src-tauri/data/`: layers, factory keymap, key shapes
 - `src-tauri/src/transport.rs`, `sim.rs`: real and simulated keyboard links
 - `src-tauri/src/device.rs`: transactions
+- `src-tauri/src/backup.rs`: saved copies of the keyboard
 - `src-tauri/src/worker.rs`: the one thread that owns the keyboard
 - `src-tauri/src/lib.rs`: Tauri entry point and commands
 - `src/App.svelte`: UI

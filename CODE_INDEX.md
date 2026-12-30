@@ -49,6 +49,12 @@ Transactions with the keyboard.
 | `read_once` | One read with its checksum result |
 | `read_section`, `read_layer` | Read a storage area; retries the whole read after 2.2 s of silence |
 
+## src-tauri/src/backup.rs
+| Symbol | Purpose |
+|--------|---------|
+| `capture` | Read every section as raw bytes |
+| `save`, `load` | JSON file, written whole or not at all; `load` checks sizes |
+
 ## src-tauri/src/worker.rs
 The only owner of the keyboard. Runs on its own thread.
 
@@ -58,7 +64,7 @@ The only owner of the keyboard. Runs on its own thread.
 | `Host` | Access to the PC, faked in tests |
 | `Worker::tick` | One poll: vendor app, presence, then read |
 | `Worker::run` | Poll loop with refresh requests |
-| `read_all` | Read every section into a `Snapshot` |
+| `read_all` | A capture turned into a `Snapshot` with effective layers |
 
 ## src-tauri/src/lib.rs
 Tauri setup, the `get_state`, `get_layout` and `refresh` commands, and the `state` event.

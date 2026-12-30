@@ -1,3 +1,4 @@
+pub mod backup;
 pub mod device;
 pub mod keymap;
 pub mod protocol;
