@@ -113,6 +113,8 @@ Done by the user in the release build, who reported "all good and working". The 
 | Smoothness | Transitions are not very smooth, seen at brightness 1 and speed 3. Fixed in the firmware |
 | Settings saves | Sleep 1 minute and Day/month were saved from the app: five later backups, read from the keyboard, hold them |
 | Sleep on the cable | The screen stayed on for more than the 1 minute chosen (reported by the user). Expected: the firmware counts down only in the wireless modes |
-| Sleep over Bluetooth or the receiver | Not tested |
+| Sleep over Bluetooth | Works (reported by the user on 2026-12-31). The time it took was not noted. The receiver was not reported |
+| Clock and time settings | The clock was still in sync, and changes to the time settings take effect (reported by the user on 2026-12-31) |
+| Second PC | The app installs and works there, and the settings stayed on the keyboard (reported by the user on 2026-12-31) |
 | Clock | First try reported a refusal although the time was set. After the fix (wait while byte 3 is `00`) accepted 3 of 3; the user confirmed time, date and weekday, and that the screen stayed on its page |
 | Not reported one by one | Speed 1 and 5, brightness 5, effect after a replug, Fn+V on Scan, Num Lock side of the bar |

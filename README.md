@@ -53,7 +53,7 @@ Change what your keys do, set the light bar, and set the keyboard's clock and sl
 ### Settings and clock
 - Choose the sleep time, 12 or 24 hour time, and the date order. The keyboard sleeps only over Bluetooth or the wireless receiver, not on the cable.
 - Set the clock from your PC once, or let the app sync it each time the keyboard connects and every hour, also from the tray.
-- Setting the clock has been checked on a real keyboard. Sleep time, time format and date order have not yet.
+- The clock, the time settings and sleep over Bluetooth have been checked on a real keyboard.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.png">

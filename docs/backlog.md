@@ -4,8 +4,8 @@ Wanted, not built yet. Remove an item when it ships.
 
 ## Download from GitHub Releases
 
-- `scripts/release.ps1` builds the files, and `docs/releases/0.1.0.md` is the text for the release page. Not published yet: the repository must be public for others to download it.
-- Before publishing: test both files on a clean Windows 11 PC, and on Windows 10 before claiming support.
+- `scripts/release.ps1` builds the files, and `docs/releases/0.1.0.md` is the text for the release page. Not published yet.
+- The installer works on a second PC. Test on Windows 10 before claiming support.
 - When publishing: link the download in the README and explain the Windows SmartScreen warning there too.
 
 ## Clock
