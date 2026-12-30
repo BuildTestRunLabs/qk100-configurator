@@ -78,7 +78,25 @@ Change what your keys do, set the light bar, and set the keyboard's clock and sl
 
 ## Get the app
 
-There is no ready-made download yet, so you build it yourself. You need [Git](https://git-scm.com), [Node.js](https://nodejs.org) 24, [Rust](https://rustup.rs) 1.100 or newer, and the "Desktop development with C++" part of the [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/).
+Download it from the [latest release](https://github.com/BuildTestRunLabs/qk100-configurator/releases/latest):
+
+| File | For |
+|---|---|
+| `qk100-configurator-<version>-setup.exe` | Most people. Installs the app for your Windows user |
+| `qk100-configurator-<version>.exe` | The app as a single file, nothing to install |
+
+The app is not signed, so Windows may show "Windows protected your PC". The release page explains how to check your download against `SHA256SUMS.txt`. If it matches, choose **More info**, then **Run anyway**.
+
+To remove an installed app, use **Settings > Apps > Installed apps** in Windows. For the single file, turn off **Start with Windows**, exit it from the tray, then delete that file and the two folders below.
+
+| Folder | Holds |
+|---|---|
+| `%APPDATA%\local.qk100.configurator` | Backups of your keyboard, and your choices about the app |
+| `%LOCALAPPDATA%\local.qk100.configurator` | Window data and unsaved changes |
+
+### Build it yourself
+
+You need [Git](https://git-scm.com), [Node.js](https://nodejs.org) 24, [Rust](https://rustup.rs) 1.100 or newer, and the "Desktop development with C++" part of the [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/).
 
 ```powershell
 git clone https://github.com/BuildTestRunLabs/qk100-configurator.git
@@ -87,12 +105,7 @@ npm ci
 npm run tauri build -- --no-bundle
 ```
 
-The app is a single file, `src-tauri\target\release\qk100-configurator.exe`. Put it where you like and open it. To remove it, turn off **Start with Windows**, exit it from the tray, then delete that file and the two folders below.
-
-| Folder | Holds |
-|---|---|
-| `%APPDATA%\local.qk100.configurator` | Backups of your keyboard, and your choices about the app |
-| `%LOCALAPPDATA%\local.qk100.configurator` | Window data and unsaved changes |
+The app is a single file, `src-tauri\target\release\qk100-configurator.exe`. Put it where you like and open it.
 
 ## If something goes wrong
 
