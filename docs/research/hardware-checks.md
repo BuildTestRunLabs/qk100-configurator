@@ -67,6 +67,25 @@ Not checked: pulling the cable during a save, on purpose. The simulator covers i
 
 | Measure | Target | Result |
 |---|---|---|
-| Release build, start to keys drawn, 3 runs | 1.5 s | **Missed**: 2.7 s for the first start, then 1.9 and 2.0 s. The window itself appears within 0.1 s (0.7 s the first time). A full read of the keyboard takes about 1.8 s with `probe`, and the keys are drawn only after it |
+| Release build, start to keys drawn, 3 runs | 1.5 s | **Missed**: 2.7 s for the first start, then 1.9 and 2.0 s. The window itself appears within 0.1 s (0.7 s the first time). A full read of the keyboard takes about 1.8 s with `probe`, and the keys are drawn only after it. Fixed later, see "Faster start" |
 | Saving one layer, from the start of the backup read to the end | None set | About 1.3 s, from the file times of one save |
 | Response to a click | 100 ms | Not measured |
+
+## Faster start, 2026-12-30, firmware 1.27
+
+The start now reads only the firmware revision and the key layers. Lighting, settings and macros are read for backups only.
+
+| Measure | Before | After |
+|---|---|---|
+| Release build, start to keys drawn | 1.9 to 2.0 s | 1.02 to 1.08 s in 11 starts. Target 1.5 s: met |
+| The same, first start of a new build | 2.7 s | 1.9 s. Target missed |
+
+### Refused read requests
+
+About 1 key read in 30 meets a request answered with `FF` although nothing is unfinished. Why the keyboard refuses it is not known.
+
+- The handler at `384A` does not clear its "reply was fetched" flag after a refusal. The next request is accepted, and its data comes without a reply before it. Seen in 5 of 5 refusals.
+- Waiting for the data without asking again does not work: 3 of 3 failed.
+- The app used to rest 2.2 s and start over. It now asks again at once, takes the data with or without a reply, and accepts it only if the commit is accepted and the sum fits. Otherwise it rests as before.
+- 140 key reads in a row: 5 refusals, no rests, all identical, 0.73 to 0.75 s each.
+- Write requests are not treated this way. A refused one still rests first.

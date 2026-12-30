@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 use crate::apply::{ApplyError, KeyEdit, apply, forget_unfinished, read_layers};
-use crate::backup::capture;
+use crate::backup::read_keys;
 use crate::keymap::Layer;
 use crate::protocol::{self, Payload};
 use crate::transport::{LinkError, Transport};
@@ -42,9 +42,6 @@ pub struct Snapshot {
     pub writable: bool,
     pub layers: [Vec<u8>; 4],
     pub programmed: [bool; 4],
-    pub lighting: Vec<u8>,
-    pub settings: Vec<u8>,
-    pub macros: Vec<u8>,
 }
 
 /// The computer the worker runs on.
@@ -233,17 +230,14 @@ impl<H: Host> Worker<H> {
 }
 
 fn read_all(t: &mut dyn Transport, dir: &Path) -> Result<Snapshot, LinkError> {
-    let raw = capture(t)?;
-    let layers = read_layers(dir, &raw.layers).ok_or(LinkError::Corrupt)?;
+    let (revision, raw) = read_keys(t)?;
+    let layers = read_layers(dir, &raw).ok_or(LinkError::Corrupt)?;
     let programmed = layers.each_ref().map(Layer::is_programmed);
     Ok(Snapshot {
-        revision: raw.revision,
-        writable: raw.revision == SUPPORTED_REVISION,
+        revision,
+        writable: revision == SUPPORTED_REVISION,
         layers: layers.map(|l| l.0.to_vec()),
         programmed,
-        lighting: raw.lighting,
-        settings: raw.settings,
-        macros: raw.macros,
     })
 }
 
@@ -455,6 +449,18 @@ mod tests {
     }
 
     #[test]
+    fn connecting_reads_only_what_the_window_shows() {
+        let (host, mut w) = plugged_in();
+        settle(&mut w);
+        let mut trial = SimTransport::new();
+        crate::device::read_section(&mut trial, protocol::Section::DeviceInfo).unwrap();
+        for i in 0..4 {
+            crate::device::read_layer(&mut trial, i).unwrap();
+        }
+        assert_eq!(host.0.lock().unwrap().packets as usize, trial.sent.len());
+    }
+
+    #[test]
     fn blank_layers_arrive_as_factory_keys() {
         let (_, mut w) = plugged_in();
         settle(&mut w);
@@ -518,7 +524,7 @@ mod tests {
         host.0.lock().unwrap().layers = Some(layers);
         settle(&mut w);
         let mut trial = SimTransport::new();
-        capture(&mut trial).unwrap();
+        crate::backup::capture(&mut trial).unwrap();
         host.0.lock().unwrap().fault_after = Some(trial.sent.len() as u32 + 3);
         w.apply(&[VOLUME], &mut |_| {}).unwrap_err();
         host.0.lock().unwrap().fault_after = None;

@@ -9,9 +9,6 @@ export const snapshot = {
   writable: true,
   layers,
   programmed: [false, false, false, false],
-  lighting: [],
-  settings: [],
-  macros: [],
 };
 export const ready = { connection: { state: "ready" }, snapshot };
 

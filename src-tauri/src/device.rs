@@ -100,9 +100,25 @@ fn send_layer(t: &mut dyn Transport, raw: &[u8; 192]) -> Result<(), LinkError> {
 
 /// One read, and whether its checksum fits.
 fn read_once(t: &mut dyn Transport, s: Section) -> Result<(Vec<u8>, bool), LinkError> {
-    command(t, &protocol::read_request(s))?;
+    let request = protocol::read_request(s);
     let mut data = Vec::with_capacity(s.packets() as usize * 64);
-    for _ in 0..s.packets() {
+    let refused = match command(t, &request) {
+        Ok(_) => false,
+        // About 1 read in 40 meets a refusal. The keyboard serves the next request at once, but
+        // without a reply before the data. The commit and the sum below tell if that happened.
+        Err(LinkError::Rejected) => {
+            t.pause(GAP);
+            t.send(&request)?;
+            t.pause(GAP);
+            let first = t.receive()?;
+            if !protocol::is_ack(&request, &first) {
+                data.extend(first);
+            }
+            true
+        }
+        Err(e) => return Err(e),
+    };
+    while data.len() < s.packets() as usize * 64 {
         t.pause(GAP);
         data.extend(t.receive()?);
     }
@@ -112,7 +128,11 @@ fn read_once(t: &mut dyn Transport, s: Section) -> Result<(Vec<u8>, bool), LinkE
     // The keyboard also sums the 64 bytes after the section: blank (00) or erased (FF).
     let sum: u32 = data.iter().map(|b| u32::from(*b)).sum();
     let extra = protocol::checksum(&reply).wrapping_sub(sum);
-    Ok((data, extra == 0 || extra == 64 * 0xFF))
+    let fits = extra == 0 || extra == 64 * 0xFF;
+    if refused && !fits {
+        return Err(LinkError::Rejected);
+    }
+    Ok((data, fits))
 }
 
 pub fn read_section(t: &mut dyn Transport, s: Section) -> Result<Vec<u8>, LinkError> {
@@ -156,11 +176,21 @@ mod tests {
     }
 
     #[test]
+    fn one_refusal_costs_no_long_rest() {
+        let mut sim = SimTransport::new();
+        sim.layers[0][5] = 9;
+        sim.fault = Some(Fault::RefuseOnce);
+        assert_eq!(read_layer(&mut sim, 0).unwrap().0[5], 9);
+        assert!(sim.waited_ms < 1000, "{} ms", sim.waited_ms);
+    }
+
+    #[test]
     fn rejection_is_retried_twice_then_fails() {
         let mut sim = SimTransport::new();
         sim.fault = Some(Fault::Reject(2));
         assert!(read_layer(&mut sim, 0).is_ok());
-        sim.fault = Some(Fault::Reject(3));
+        // The request twice and the commit, in each of three attempts.
+        sim.fault = Some(Fault::Reject(9));
         assert_eq!(read_layer(&mut sim, 0).unwrap_err(), LinkError::Rejected);
     }
 

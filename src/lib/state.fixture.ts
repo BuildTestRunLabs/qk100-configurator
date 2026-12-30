@@ -11,10 +11,7 @@ export const states: AppState[] = [
       "revision": 295,
       "writable": true,
       "layers": [[0], [1], [2], [3]],
-      "programmed": [false, true, false, false],
-      "lighting": [1],
-      "settings": [2],
-      "macros": [3]
+      "programmed": [false, true, false, false]
     }
   },
   { "connection": { "state": "applying", "done": 1, "total": 2 }, "snapshot": null },

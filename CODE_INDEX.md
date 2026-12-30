@@ -56,7 +56,8 @@ Transactions with the keyboard.
 ## src-tauri/src/backup.rs
 | Symbol | Purpose |
 |--------|---------|
-| `capture` | Read every section as raw bytes |
+| `read_keys` | Read the firmware revision and the four layers, all the window shows |
+| `capture` | Read every section as raw bytes, for a backup |
 | `save`, `load` | JSON file; `load` checks sizes |
 | `write_json` | Writes a whole file or leaves the old one |
 | `list`, `load_named` | Backups offered to the user; only listed names can be loaded |
@@ -80,7 +81,7 @@ The only owner of the keyboard. Runs on its own thread.
 | `Worker::tick` | One poll: vendor app, presence, then read |
 | `Worker::apply` | Save edits, report progress, update the snapshot |
 | `Request`, `Worker::run` | Poll loop that serves read and save requests |
-| `read_all` | A capture turned into a `Snapshot` with effective layers |
+| `read_all` | `read_keys` turned into a `Snapshot` with effective layers |
 
 ## src-tauri/src/lib.rs
 Tauri setup, the commands, and the `state` event.

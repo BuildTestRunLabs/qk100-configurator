@@ -14,6 +14,10 @@ pub enum Fault {
     RepeatPacket,
     /// Accept write requests but lose the reply.
     LoseWriteReply,
+    /// Refuse one command, then answer the next with its data only, as the real keyboard does.
+    RefuseOnce,
+    /// The second half of `RefuseOnce`.
+    SkipReply,
     /// Refuse write requests, answer everything else.
     RefuseWrites,
 }
@@ -38,6 +42,8 @@ pub struct SimTransport {
     /// A command interrupted a transfer; cleared by 2 s of silence.
     stuck: bool,
     idle_ms: u64,
+    /// All pauses together.
+    pub waited_ms: u64,
 }
 
 impl SimTransport {
@@ -60,6 +66,7 @@ impl SimTransport {
             sum: 0,
             stuck: false,
             idle_ms: 0,
+            waited_ms: 0,
         }
     }
 
@@ -128,6 +135,7 @@ impl Transport for SimTransport {
         }
         let refuse = match &mut self.fault {
             Some(Fault::RefuseWrites) => p[1] == 0x11,
+            Some(Fault::RefuseOnce) => true,
             Some(Fault::Reject(n)) if *n > 0 => {
                 *n -= 1;
                 true
@@ -150,6 +158,14 @@ impl Transport for SimTransport {
         for packet in data.chunks_exact(64) {
             self.replies.push_back(packet.try_into().unwrap());
         }
+        match self.fault {
+            Some(Fault::RefuseOnce) => self.fault = Some(Fault::SkipReply),
+            Some(Fault::SkipReply) => {
+                self.fault = None;
+                self.replies.pop_front();
+            }
+            _ => {}
+        }
         if self.replies.len() > 2 && matches!(self.fault, Some(Fault::RepeatPacket)) {
             self.fault = None;
             self.replies.pop_back();
@@ -168,6 +184,7 @@ impl Transport for SimTransport {
 
     fn pause(&mut self, ms: u64) {
         self.idle_ms += ms;
+        self.waited_ms += ms;
         if self.idle_ms > 2000 {
             self.stuck = false;
             self.writing = None;

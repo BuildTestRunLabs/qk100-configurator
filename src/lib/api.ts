@@ -24,9 +24,6 @@ export interface Snapshot {
   /** Codes in effect: 4 layers of 192 positions. */
   layers: number[][];
   programmed: boolean[];
-  lighting: number[];
-  settings: number[];
-  macros: number[];
 }
 
 export interface AppState {

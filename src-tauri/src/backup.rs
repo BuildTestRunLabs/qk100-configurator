@@ -23,15 +23,22 @@ pub struct Backup {
     pub macros: Vec<u8>,
 }
 
-pub fn capture(t: &mut dyn Transport) -> Result<Backup, LinkError> {
+/// The firmware revision and the four key layers.
+pub fn read_keys(t: &mut dyn Transport) -> Result<(u16, [Vec<u8>; 4]), LinkError> {
     let info = parse_device_info(&read_section(t, Section::DeviceInfo)?).ok_or(LinkError::Corrupt)?;
     let mut layers: [Vec<u8>; 4] = Default::default();
     for (i, layer) in layers.iter_mut().enumerate() {
         *layer = read_layer(t, i as u8)?.0.to_vec();
     }
+    Ok((info.revision, layers))
+}
+
+/// Everything the keyboard lets us read.
+pub fn capture(t: &mut dyn Transport) -> Result<Backup, LinkError> {
+    let (revision, layers) = read_keys(t)?;
     Ok(Backup {
         created: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
-        revision: info.revision,
+        revision,
         layers,
         lighting: read_section(t, Section::Lighting)?,
         settings: read_section(t, Section::Settings)?,

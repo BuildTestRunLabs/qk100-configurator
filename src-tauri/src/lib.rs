@@ -182,9 +182,6 @@ mod tests {
             writable: true,
             layers: std::array::from_fn(|i| vec![i as u8]),
             programmed: [false, true, false, false],
-            lighting: vec![1],
-            settings: vec![2],
-            macros: vec![3],
         };
         let states = [
             AppState { connection: Connection::Disconnected, snapshot: None },
