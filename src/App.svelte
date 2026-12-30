@@ -376,9 +376,10 @@
   </footer>
 </div>
 
-{#if question}
-  <Confirm {...question} onclose={() => (question = null)} />
-{/if}
+{#each question ? [question] : [] as asked (asked)}
+  <!-- The close event arrives late, when a newer question may be open. -->
+  <Confirm {...asked} onclose={() => question === asked && (question = null)} />
+{/each}
 
 <style>
   :global(:root) {

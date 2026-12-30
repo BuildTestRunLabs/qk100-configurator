@@ -181,6 +181,22 @@ test("closing with unsaved changes asks once: Cancel or Close without saving", a
   expect(await saves(page)).toEqual([]);
 });
 
+test("closing right after Cancel asks again", async ({ page }) => {
+  await start(page);
+  await assign(page, "F1, F1", "mute", "Mute");
+  await closeWindow(page);
+  await expect(page.getByRole("dialog")).toBeVisible();
+  // In one go, so the first question's close event arrives after the second question.
+  await page.evaluate(() => {
+    const w = window as any;
+    document.querySelector<HTMLElement>("dialog button")!.click();
+    w[`_${w.closeHandler}`]({ event: "tauri://close-requested", id: 2, payload: null });
+  });
+  await page.waitForTimeout(300);
+  await page.getByRole("dialog").getByRole("button", { name: "Close without saving" }).click({ timeout: 2000 });
+  await expect.poll(() => closed(page)).toBe(1);
+});
+
 test("closing during a save waits for it, then closes", async ({ page }) => {
   await start(page);
   await assign(page, "F1, F1", "mute", "Mute");
