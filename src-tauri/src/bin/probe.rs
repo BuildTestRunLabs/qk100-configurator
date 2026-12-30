@@ -1,12 +1,16 @@
 //! Command-line hardware checks.
 
 use std::error::Error;
+use std::path::Path;
 
-use qk100_configurator_lib::device::read_section;
+use qk100_configurator_lib::backup;
+use qk100_configurator_lib::device::{read_layer, read_section, write_layer};
 use qk100_configurator_lib::protocol::{DeviceInfo, Section, parse_device_info};
 use qk100_configurator_lib::transport::{HidTransport, vendor_app_running};
 
 const EXPECTED: DeviceInfo = DeviceInfo { vid: 0x05AC, pid: 0x024F, revision: 0x0127 };
+
+const BACKUPS: &str = "hardware/backups";
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -15,7 +19,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["read"] => read(&mut open()?),
-        _ => Err("usage: probe read".into()),
+        ["backup"] => {
+            let path = backup::save(Path::new(BACKUPS), &capture(&mut open()?)?)?;
+            println!("saved {}", path.display());
+            Ok(())
+        }
+        ["set", layer, position, code] => set(layer, position, code, false),
+        ["set", layer, position, code, "--yes"] => set(layer, position, code, true),
+        ["restore", file] => restore(Path::new(file)),
+        _ => Err("usage: probe read | backup | set <layer> <position> <hex code> --yes | restore <file>".into()),
     }
 }
 
@@ -50,6 +62,55 @@ fn read(t: &mut HidTransport) -> Result<(), Box<dyn Error>> {
             println!("  {}", row.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" "));
         }
         std::fs::write(format!("hardware/{name}.bin"), &data)?;
+    }
+    Ok(())
+}
+
+fn capture(t: &mut HidTransport) -> Result<backup::Backup, String> {
+    backup::capture(t).map_err(|e| format!("backup failed: {e:?}"))
+}
+
+/// Changes one key. Only runs when a saved backup holds the keyboard's current layers.
+fn set(layer: &str, position: &str, code: &str, confirmed: bool) -> Result<(), Box<dyn Error>> {
+    let (layer, position, code) = (layer.parse::<u8>()?, position.parse::<u8>()?, u8::from_str_radix(code, 16)?);
+    if layer > 3 || position > 190 {
+        return Err("layer must be 0 to 3 and position 0 to 190".into());
+    }
+    let mut t = open()?;
+    let now = capture(&mut t)?;
+    let backed_up = std::fs::read_dir(BACKUPS)?
+        .filter_map(|entry| backup::load(&entry.ok()?.path()).ok())
+        .any(|saved| saved.layers == now.layers);
+    if !backed_up {
+        return Err("no backup matches the keyboard. Run probe backup first.".into());
+    }
+    let old = read_layer(&mut t, layer).map_err(|e| format!("read failed: {e:?}"))?;
+    let new = old.with_key(layer as usize, position, code);
+    let before = old.effective(layer as usize).0[position as usize];
+    println!("layer {layer} position {position}: {before:02X} -> {code:02X}");
+    if !confirmed {
+        return Err("nothing written. Add --yes to write.".into());
+    }
+    write_layer(&mut t, layer, &new.0).map_err(|e| format!("write failed: {e:?}"))?;
+    println!("verified");
+    Ok(())
+}
+
+fn restore(file: &Path) -> Result<(), Box<dyn Error>> {
+    let saved = backup::load(file)?;
+    if saved.revision != EXPECTED.revision {
+        return Err("the backup is from other firmware".into());
+    }
+    let mut t = open()?;
+    for (i, layer) in saved.layers.iter().enumerate() {
+        let current = read_layer(&mut t, i as u8).map_err(|e| format!("read failed: {e:?}"))?;
+        if current.0[..] == layer[..] {
+            println!("layer {i}: already the same");
+            continue;
+        }
+        let raw = layer.as_slice().try_into()?;
+        write_layer(&mut t, i as u8, raw).map_err(|e| format!("layer {i} failed: {e:?}"))?;
+        println!("layer {i}: restored and verified");
     }
     Ok(())
 }

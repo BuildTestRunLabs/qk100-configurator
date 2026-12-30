@@ -38,6 +38,14 @@ A Windows desktop app that replaces QK Config for one keyboard, the QK100 tri-mo
 - Protocol evidence: `docs/research/2026-12-30-qk100-reverse-engineering.md`
 - Function map: `CODE_INDEX.md`; read it before source files
 
+## Resuming Work
+
+1. Run `graphify update .` (local, free), then `graphify query "<question>"` to locate code. The graph is git-ignored.
+2. Read `git log --oneline` and the newest plan in `docs/superpowers/plans/`.
+3. Read `docs/research/hardware-checks.md` for what has been proven on a real keyboard.
+
+The app is meant to be shared for free on GitHub with other QK100 owners. `README.md`, with screenshots, build and install steps, comes once the app is fully working.
+
 ## Safety Rules
 
 - Never send an op that the design does not list. Never flash firmware.
@@ -53,6 +61,8 @@ cargo test --manifest-path src-tauri/Cargo.toml        # Rust tests
 cargo test --manifest-path src-tauri/Cargo.toml keymap # one module
 npm test                                               # UI unit tests
 npm run e2e                                            # UI browser tests
+cargo run --manifest-path src-tauri/Cargo.toml --bin probe -- read    # read the real keyboard
+cargo run --manifest-path src-tauri/Cargo.toml --bin probe -- backup  # save it under hardware/backups
 ```
 
 ## Architecture Summary

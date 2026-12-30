@@ -302,3 +302,7 @@ Stop condition: if stage 2 does not behave as predicted, stop writing to the key
 ## 10. Project setup, after approval
 
 The folder is not a git repository yet. Stage 1 creates one, adds `CLAUDE.md` and `CODE_INDEX.md` from the workspace templates, and adds the project to the workspace project table. Nothing is published.
+
+## Release
+
+Free, on the buildtestrunlabs GitHub account, once the app fully works. Needs a `README.md` with screenshots, build and install instructions, a license, an installer tested on a clean PC, and a check that no commit holds personal details.

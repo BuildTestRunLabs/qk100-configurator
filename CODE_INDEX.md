@@ -35,7 +35,7 @@ Finding, opening and talking to a real keyboard.
 | `vendor_app_running` | Whether QK Config is open |
 
 ## src-tauri/src/bin/probe.rs
-Command-line hardware checks. Small; read the whole file.
+Hardware checks from the command line: `read`, `backup`, `set` (needs a matching backup and `--yes`), `restore`. `open` stops on any other model or firmware.
 
 ## src-tauri/src/sim.rs
 Test-only. `SimTransport` is an in-memory QK100; `Fault` makes it reject commands or unplug.
