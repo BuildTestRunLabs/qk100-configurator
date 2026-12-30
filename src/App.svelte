@@ -7,6 +7,7 @@
   import { label } from "./lib/keycodes";
   import KeyMap from "./lib/KeyMap.svelte";
   import KeyPicker from "./lib/KeyPicker.svelte";
+  import KeyTest from "./lib/KeyTest.svelte";
 
   const sections = ["Keys", "Lighting", "Macros", "Screen", "Settings"];
   const layerNames = ["0 Base", "1 Fn", "2", "3"];
@@ -17,7 +18,8 @@
   let edits = $state.raw(draft.empty);
   let layer = $state(0);
   let selected = $state<number | null>(null);
-  let panel = $state<"key" | "media">("key");
+  let panel = $state<"key" | "media" | "test">("key");
+  let test = $state.raw<{ held: ReadonlySet<number>; seen: ReadonlySet<number> }>({ held: new Set(), seen: new Set() });
   let saving = $state(false);
   let message = $state.raw<{ text: string; failed: boolean } | null>(null);
   let question = $state.raw<{ title: string; lines: string[]; action: string; onaction: () => void } | null>(null);
@@ -92,6 +94,13 @@
     if (factory.length) change([{ layer, position, code: factory[layer][position] }]);
   }
 
+  function toggle(name: "media" | "test") {
+    panel = panel === name ? "key" : name;
+    test = { held: new Set(), seen: new Set() };
+    // The test shows what the keyboard sends now, on the base layer.
+    if (panel === "test") layer = 0;
+  }
+
   function preset(list: KeyEdit[]) {
     change(list);
     layer = 1;
@@ -149,27 +158,29 @@
     {#if layers && saved && keys.length}
       <header>
         <h2>Keys</h2>
-        <fieldset>
+        <fieldset disabled={panel === "test"}>
           <legend>Layer</legend>
           {#each layerNames as name, i}
             <label class="chip"><input type="radio" name="layer" value={i} bind:group={layer} /><span>{name}</span></label>
           {/each}
         </fieldset>
-        <button class="tool" aria-pressed={panel === "media"} onclick={() => (panel = panel === "media" ? "key" : "media")}>
-          Media keys
-        </button>
+        <div class="tools">
+          <button aria-pressed={panel === "media"} onclick={() => toggle("media")}>Media keys</button>
+          <button aria-pressed={panel === "test"} onclick={() => toggle("test")}>Key test</button>
+        </div>
       </header>
       <div class="map">
         <KeyMap
           {keys}
-          codes={layers[layer]}
+          codes={panel === "test" ? saved[0] : layers[layer]}
+          test={panel === "test" ? test : null}
           saved={saved[layer]}
           {selected}
           onselect={(p) => {
             selected = p;
             panel = "key";
           }}
-          onreset={reset}
+          onreset={(p) => panel !== "test" && reset(p)}
         />
       </div>
       {#if panel === "media"}
@@ -183,6 +194,13 @@
             <span>Fn + Esc turns F7 to F12 into media keys, and back again. Uses layer 2 and replaces what is on it.</span>
           </button>
         </section>
+      {:else if panel === "test"}
+        <KeyTest
+          codes={keys.map((k) => saved[0][k.position]).filter((c) => c !== 0xe6)}
+          {...test}
+          onchange={(held, seen) => (test = { held, seen })}
+          onstop={() => (panel = "key")}
+        />
       {:else if selectedKey}
         <KeyPicker
           key={selectedKey.name}
@@ -307,10 +325,12 @@
     color: var(--on-accent);
     font-weight: 600;
   }
-  .tool {
+  .tools {
+    display: flex;
+    gap: 8px;
     margin-left: auto;
   }
-  .tool[aria-pressed="true"] {
+  .tools button[aria-pressed="true"] {
     border-color: var(--accent);
   }
   header {

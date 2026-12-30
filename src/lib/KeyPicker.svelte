@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { groups, label, legend } from "./keycodes";
+  import { captureKeys } from "./capture";
+  import { codeFromKey, groups, label, legend } from "./keycodes";
 
   interface Props {
     /** Name of the key being changed, for example "F12". */
@@ -16,6 +17,24 @@
   let search = $state("");
   let group = $state(groups[0].name);
 
+  let recording = $state(false);
+  let problem = $state(false);
+
+  $effect(() => {
+    if (!recording) return;
+    return captureKeys(
+      (event, down) => {
+        // Only Print Screen reports its release alone; other releases belong to the press that started this.
+        if ((!down && event.code !== "PrintScreen") || event.repeat) return;
+        recording = false;
+        const code = codeFromKey(event.code);
+        if (code === undefined) problem = true;
+        else onpick(code);
+      },
+      () => (recording = false),
+    );
+  });
+
   let query = $derived(search.trim().toLowerCase());
   let codes = $derived(
     query
@@ -28,9 +47,17 @@
   <div class="row">
     <p><strong>{key}</strong> on layer {layerName}: {label(code)}</p>
     <input type="search" aria-label="Search functions" placeholder="Search functions" bind:value={search} />
+    <button
+      aria-pressed={recording}
+      onclick={() => {
+        recording = !recording;
+        problem = false;
+      }}>{recording ? "Press a key..." : "Record"}</button
+    >
     {#if layer > 0}<button onclick={() => onpick(SAME_AS_BELOW)}>Same as below</button>{/if}
     <button onclick={onreset}>Reset key</button>
   </div>
+  {#if problem}<p class="problem" role="alert">That key cannot be recorded. Choose it from the list.</p>{/if}
   <fieldset disabled={query !== ""}>
     <legend class="hidden">Function group</legend>
     {#each groups as g}
@@ -89,7 +116,10 @@
     padding: 3px;
     overflow-y: auto;
   }
-  .list button[aria-pressed="true"] {
+  .problem {
+    margin: 0;
+  }
+  button[aria-pressed="true"] {
     border-color: var(--accent);
     background: var(--accent);
     color: var(--on-accent);

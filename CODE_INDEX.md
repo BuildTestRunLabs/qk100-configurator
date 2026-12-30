@@ -112,8 +112,11 @@ Types shared with Rust (checked by `state.fixture.ts`), one function per command
 ## src/lib/KeyMap.svelte
 The drawn keyboard. `move` picks the next key for an arrow press.
 
+## src/lib/capture.ts, KeyTest.svelte
+`captureKeys` takes key presses away from the page, for Record and the key test. `KeyTest` tracks held and tested keys.
+
 ## src/lib/KeyPicker.svelte, ChangeBar.svelte, Confirm.svelte
-Function search for the selected key; undo, redo, discard and apply; the one kind of pop-up.
+Function search and Record for the selected key; undo, redo, discard and apply; the one kind of pop-up.
 
 ## src/App.svelte
 Window layout, the draft, and the save flow: `pick` and `reset` edit the draft, `apply` asks about `warnings`, `save` sends.

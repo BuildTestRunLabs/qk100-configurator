@@ -8,10 +8,12 @@
     /** Codes on the keyboard, to mark what is not saved yet. */
     saved: number[];
     selected: number | null;
+    /** Codes pressed now and earlier, during a key test. */
+    test: { held: ReadonlySet<number>; seen: ReadonlySet<number> } | null;
     onselect: (position: number) => void;
     onreset: (position: number) => void;
   }
-  let { keys, codes, saved, selected, onselect, onreset }: Props = $props();
+  let { keys, codes, saved, selected, test, onselect, onreset }: Props = $props();
 
   const WIDTH = 891;
   const HEIGHT = 282;
@@ -52,6 +54,8 @@
 <div class="board" role="group" aria-label="Keys">
   {#each keys as key, i (key.position)}
     {let changed = $derived(codes[key.position] !== saved[key.position])}
+    {let held = $derived(!!test?.held.has(codes[key.position]))}
+    {let seen = $derived(!held && !!test?.seen.has(codes[key.position]))}
     <button
       bind:this={buttons[key.position]}
       data-key
@@ -60,9 +64,9 @@
       style:width={across(key.w)}
       style:height={down(key.h)}
       tabindex={(current === null ? i === 0 : current === key.position) ? 0 : -1}
-      class={{ changed }}
-      aria-label={`${key.name}, ${label(codes[key.position])}${changed ? ", changed" : ""}`}
-      aria-pressed={selected === key.position}
+      class={{ changed, held, seen }}
+      aria-label={`${key.name}, ${label(codes[key.position])}${changed ? ", changed" : ""}${held ? ", pressed" : seen ? ", tested" : ""}`}
+      aria-pressed={!test && selected === key.position}
       title={label(codes[key.position])}
       onfocus={() => (current = key.position)}
       onkeydown={(event) => move(event, key)}
@@ -121,6 +125,11 @@
   button:hover {
     background: var(--hover);
   }
+  .seen {
+    border-color: var(--accent);
+    border-style: dashed;
+  }
+  .held,
   button[aria-pressed="true"] {
     border-color: var(--accent);
     background: var(--accent);
