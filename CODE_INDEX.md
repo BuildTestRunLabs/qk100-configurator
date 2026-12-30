@@ -66,7 +66,8 @@ Transactions with the keyboard.
 |--------|---------|
 | `apply` | Back up, change only the edited positions, write, verify |
 | `ApplyError` | Its text is what the user reads |
-| `unfinished`, `forget_unfinished` | The record of a save that did not finish |
+| `read_layers` | Layers in effect; one an unfinished save may have damaged shows its keys from before |
+| `Unfinished`, `unfinished`, `forget_unfinished` | The record of a save that did not finish, kept until each layer is verified |
 
 ## src-tauri/src/worker.rs
 The only owner of the keyboard. Runs on its own thread.
@@ -97,6 +98,7 @@ Tauri setup, the commands, and the `state` event.
 | Symbol | Purpose |
 |--------|---------|
 | `edit`, `discard`, `undo`, `redo` | Return a new draft |
+| `rebase` | Follows keys another program changed |
 | `put` | Layers with edits in place |
 | `changes`, `view` | Edits that differ from the keyboard; layers as they would be after saving |
 
@@ -124,7 +126,7 @@ The Restore panel: default keys and the list of backups.
 Function search and Record for the selected key; undo, redo, discard and apply; the one kind of pop-up.
 
 ## src/App.svelte
-Window layout, the draft, and the save flow: `pick` and `reset` edit the draft, `apply` asks about `warnings`, `save` sends, `restore` and `restoreBackup` fill the draft, `useMine` and `useBefore` answer an unfinished save, `askToClose` guards the close button.
+Window layout, the draft, and the save flow: `pick` and `reset` edit the draft, `apply` asks about `warnings`, `save` sends, `restore` and `restoreBackup` fill the draft, `askToClose` guards the close button.
 
 ## e2e/
 `app.ts` is the stand-in for the Rust side and shared helpers. The `*.spec.ts` files are browser tests, including contrast and overflow checks.

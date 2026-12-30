@@ -1,13 +1,13 @@
 //! The one owner of the keyboard: connection state and the latest read.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::apply::{ApplyError, KeyEdit, apply};
+use crate::apply::{ApplyError, KeyEdit, apply, forget_unfinished, read_layers};
 use crate::backup::capture;
 use crate::keymap::Layer;
 use crate::protocol::{self, Payload};
@@ -31,6 +31,7 @@ pub enum Connection {
 
 pub enum Request {
     Refresh,
+    Dismiss,
     Apply { edits: Vec<KeyEdit>, reply: Sender<Result<(), String>> },
 }
 
@@ -113,6 +114,12 @@ impl<H: Host> Worker<H> {
         self.snapshot.as_ref()
     }
 
+    /// Leaves the keyboard as it is after an unfinished save.
+    pub fn dismiss(&mut self) {
+        forget_unfinished(&self.dir);
+        self.reread = true;
+    }
+
     /// Asks for a new read at the next ticks.
     pub fn refresh(&mut self) {
         self.reread = true;
@@ -143,7 +150,7 @@ impl<H: Host> Worker<H> {
 
     fn read(&mut self) -> Connection {
         let result = self.host.open().and_then(|link| {
-            read_all(&mut Watched { link, host: &*self.host, ended: false })
+            read_all(&mut Watched { link, host: &*self.host, ended: false }, &self.dir)
         });
         match result {
             Ok(snapshot) => {
@@ -167,7 +174,7 @@ impl<H: Host> Worker<H> {
     /// Saves edits to the keyboard. `changed` is called whenever the UI should be told.
     pub fn apply(&mut self, edits: &[KeyEdit], changed: &mut dyn FnMut(&Self)) -> Result<(), String> {
         if self.snapshot.as_ref().is_some_and(|s| !s.writable) {
-            return Err("This keyboard's firmware is not supported for changes.".into());
+            return Err(ApplyError::Unsupported.to_string());
         }
         if self.host.vendor_app_running() {
             return Err(ApplyError::Stopped(None).to_string());
@@ -189,11 +196,8 @@ impl<H: Host> Worker<H> {
         let result = match result {
             Ok(layers) => {
                 if let Some(s) = &mut self.snapshot {
-                    for i in 0..4 {
-                        // A layer is only written when it changes.
-                        s.programmed[i] |= s.layers[i] != layers[i];
-                    }
-                    s.layers = layers;
+                    s.programmed = layers.each_ref().map(Layer::is_programmed);
+                    s.layers = layers.map(|l| l.0.to_vec());
                 }
                 Ok(())
             }
@@ -216,6 +220,7 @@ impl<H: Host> Worker<H> {
             let wait = if self.connection == Connection::Reading { Duration::ZERO } else { POLL };
             match requests.recv_timeout(wait) {
                 Ok(Request::Refresh) => self.refresh(),
+                Ok(Request::Dismiss) => self.dismiss(),
                 Ok(Request::Apply { edits, reply }) => {
                     // The window may have gone; the save is done either way.
                     let _ = reply.send(self.apply(&edits, &mut changed));
@@ -227,19 +232,14 @@ impl<H: Host> Worker<H> {
     }
 }
 
-fn read_all(t: &mut dyn Transport) -> Result<Snapshot, LinkError> {
+fn read_all(t: &mut dyn Transport, dir: &Path) -> Result<Snapshot, LinkError> {
     let raw = capture(t)?;
-    let mut layers = raw.layers;
-    let mut programmed = [false; 4];
-    for (i, codes) in layers.iter_mut().enumerate() {
-        let layer = Layer::from_bytes(codes).ok_or(LinkError::Corrupt)?;
-        programmed[i] = layer.is_programmed();
-        *codes = layer.effective(i).0.to_vec();
-    }
+    let layers = read_layers(dir, &raw.layers).ok_or(LinkError::Corrupt)?;
+    let programmed = layers.each_ref().map(Layer::is_programmed);
     Ok(Snapshot {
         revision: raw.revision,
         writable: raw.revision == SUPPORTED_REVISION,
-        layers,
+        layers: layers.map(|l| l.0.to_vec()),
         programmed,
         lighting: raw.lighting,
         settings: raw.settings,
@@ -508,6 +508,28 @@ mod tests {
         host.0.lock().unwrap().fault_after = None;
         assert_eq!(w.tick(), Some(Connection::Reading));
         assert_eq!(w.tick(), Some(Connection::Ready));
+    }
+
+    #[test]
+    fn a_damaged_layer_shows_the_keys_from_before_until_dismissed() {
+        let (host, mut w) = plugged_in();
+        let mut layers = [[0; 192]; 4];
+        layers[1] = Layer([0; 192]).with_key(1, 20, 0x05).0;
+        host.0.lock().unwrap().layers = Some(layers);
+        settle(&mut w);
+        let mut trial = SimTransport::new();
+        capture(&mut trial).unwrap();
+        host.0.lock().unwrap().fault_after = Some(trial.sent.len() as u32 + 3);
+        w.apply(&[VOLUME], &mut |_| {}).unwrap_err();
+        host.0.lock().unwrap().fault_after = None;
+        assert_eq!(settle(&mut w), Connection::Ready);
+        let shown = |w: &Worker<FakeHost>| [13, 20].map(|p| w.snapshot().unwrap().layers[1][p]);
+        assert_eq!(shown(&w), [0x45, 0x05]);
+        // The damaged layer itself falls back to the factory keys.
+        w.dismiss();
+        settle(&mut w);
+        let _ = std::fs::remove_dir_all(&w.dir);
+        assert_eq!(shown(&w), [0x45, crate::keymap::factory(1).0[20]]);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { canRedo, canUndo, changes, discard, edit, empty, redo, undo, view } from "./draft";
+import { canRedo, canUndo, changes, discard, edit, empty, rebase, redo, undo, view } from "./draft";
 
 const saved = () => [0, 1, 2, 3].map((layer) => Array.from({ length: 192 }, (_, i) => (i === 191 ? 0 : 10 + layer)));
 const e = (layer: number, position: number, code: number) => ({ layer, position, code });
@@ -89,4 +89,24 @@ test("discard after a save keeps what was saved", () => {
 test("reconnecting with the same keyboard keeps the draft", () => {
   const d = edit(empty, [e(1, 13, 99)], saved());
   expect(changes(d, saved())).toEqual([e(1, 13, 99)]);
+});
+
+test("a key changed by another program is not offered as an edit", () => {
+  const s = saved();
+  let d = edit(empty, [e(0, 5, 90)], s);
+  apply(s, changes(d, s));
+  d = edit(d, [e(0, 6, 91)], s);
+  const now = view(empty, s);
+  now[0][5] = 70;
+  d = rebase(d, s, now);
+  expect(changes(d, now)).toEqual([e(0, 6, 91)]);
+  expect(changes(undo(d), now)).toEqual([]);
+});
+
+test("an unsaved edit survives a change by another program", () => {
+  const s = saved();
+  const d = edit(empty, [e(0, 5, 90)], s);
+  const now = view(empty, s);
+  now[0][5] = 70;
+  expect(changes(rebase(d, s, now), now)).toEqual([e(0, 5, 90)]);
 });

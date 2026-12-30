@@ -12,7 +12,6 @@
     type AppState,
     type KeyEdit,
     type KeyShape,
-    type Unfinished,
   } from "./lib/api";
   import Backups from "./lib/Backups.svelte";
   import ChangeBar from "./lib/ChangeBar.svelte";
@@ -38,13 +37,18 @@
   let saving = $state(false);
   /** The user closed the window during a save. */
   let closing = false;
-  let unfinished = $state.raw<Unfinished | null>(null);
+  /** Changes a save did not finish. */
+  let unfinished = $state.raw<KeyEdit[] | null>(null);
   let message = $state.raw<{ text: string; failed: boolean } | null>(null);
   let question = $state.raw<{ title: string; lines: string[]; action: string; onaction: () => void } | null>(null);
 
   getLayout().then((k) => (keys = k));
   getFactory().then((f) => (factory = f));
-  watchState((s) => (app = s));
+  watchState((s) => {
+    // A save changes these keys itself.
+    if (!saving && app.snapshot && s.snapshot) edits = draft.rebase(edits, app.snapshot.layers, s.snapshot.layers);
+    app = s;
+  });
   getUnfinished().then((u) => (unfinished = u));
 
   const appWindow = getCurrentWindow();
@@ -60,7 +64,10 @@
   function askToClose(reason?: string) {
     question = {
       title: "Close without saving?",
-      lines: [...(reason ? [reason] : []), `${changes.length === 1 ? "1 unsaved change" : `${changes.length} unsaved changes`} will be lost.`],
+      lines: [
+        ...(reason ? [reason] : []),
+        ...(changes.length ? [`${changes.length === 1 ? "1 unsaved change" : `${changes.length} unsaved changes`} will be lost.`] : []),
+      ],
       action: "Close without saving",
       onaction: () => appWindow.destroy(),
     };
@@ -144,21 +151,21 @@
     layer = 1;
   }
 
-  /** Puts restored keys in the draft. False if the keyboard already has them. */
-  function restore(list: KeyEdit[]): boolean {
+  function restore(list: KeyEdit[]) {
     change(list);
-    if (changes.length) return true;
-    message = { text: "The keyboard already has these keys.", failed: false };
-    return false;
+    if (!changes.length) message = { text: "The keyboard already has these keys.", failed: false };
   }
 
-  async function restoreBackup(file: string): Promise<boolean> {
+  async function restoreBackup(file: string) {
     try {
-      return restore(fillFrom(await loadBackup(file)));
+      restore(fillFrom(await loadBackup(file)));
     } catch (reason) {
       message = { text: String(reason), failed: true };
-      return true;
     }
+  }
+
+  function discard() {
+    if (saved) edits = draft.discard(edits, saved);
   }
 
   function forget() {
@@ -166,19 +173,8 @@
     dismissUnfinished();
   }
 
-  // The app keeps the record until a save succeeds, so closing before Apply does not lose it.
-  function useMine({ edits }: Unfinished) {
-    if (restore(edits)) unfinished = null;
-    else forget();
-  }
-
-  async function useBefore({ backup }: Unfinished) {
-    if (!(await restoreBackup(backup))) forget();
-    else if (!message?.failed) unfinished = null;
-  }
-
   function apply() {
-    const risks = warnings(layers!);
+    const risks = warnings(layers!, saved);
     if (!risks.length) return void save();
     question = {
       title: "Apply these changes?",
@@ -189,7 +185,7 @@
   }
 
   async function save() {
-    if (saving || blocked || !changes.length) return;
+    if (saving || blocked || (!changes.length && !unfinished)) return;
     saving = true;
     message = null;
     const sent = changes;
@@ -201,12 +197,13 @@
       message = { text: "Saved to the keyboard", failed: false };
     } catch (reason) {
       message = { text: String(reason), failed: true };
+      unfinished = await getUnfinished();
     } finally {
       saving = false;
     }
     if (!closing) return;
     closing = false;
-    if (changes.length) askToClose(message?.failed ? message.text : undefined);
+    if (changes.length || message?.failed) askToClose(message?.failed ? message.text : undefined);
     else appWindow.destroy();
   }
 
@@ -214,7 +211,7 @@
     // Reloading the page would drop the draft.
     if (event.key === "F5" || (event.ctrlKey && event.key.toLowerCase() === "r")) return event.preventDefault();
     // Text boxes have their own undo, and pop-ups come first.
-    if (!event.ctrlKey || event.altKey || question || event.target instanceof HTMLInputElement) return;
+    if (!event.ctrlKey || event.altKey || question || (event.target instanceof HTMLInputElement && event.target.type === "search")) return;
     const name = event.key.toLowerCase();
     if (name === "z" && !event.shiftKey) edits = draft.undo(edits);
     else if (name === "y" || name === "z") edits = draft.redo(edits);
@@ -316,10 +313,10 @@
   <div class="notices">
     {#if unfinished && saved}
       <div class="message" role="status">
-        <span>The last save did not finish. What should the keys be?</span>
-        <button onclick={() => useMine(unfinished!)}>Use my changes</button>
-        <button onclick={() => useBefore(unfinished!)}>Use the keys from before</button>
-        <button onclick={forget}>Keep it as it is</button>
+        <span>The last save did not finish. Choose the keys you want, then select Apply.</span>
+        <button disabled={saving} onclick={() => change(unfinished!)}>Use my changes</button>
+        <button disabled={saving} onclick={discard}>Use the keys from before</button>
+        <button disabled={saving} onclick={forget}>Keep it as it is</button>
       </div>
     {/if}
     {#if message}
@@ -341,13 +338,14 @@
     {#if snapshot}
       <ChangeBar
         count={changes.length}
+        unfinished={unfinished !== null}
         {blocked}
         {saving}
         canUndo={draft.canUndo(edits)}
         canRedo={draft.canRedo(edits)}
         onundo={() => (edits = draft.undo(edits))}
         onredo={() => (edits = draft.redo(edits))}
-        ondiscard={() => saved && (edits = draft.discard(edits, saved))}
+        ondiscard={discard}
         onapply={apply}
       />
     {/if}

@@ -16,7 +16,7 @@ use serde::Serialize;
 use tauri::{Emitter, Manager, State};
 
 use transport::{HidTransport, LinkError, Transport};
-use apply::{BACKUPS, KeyEdit, Unfinished};
+use apply::{BACKUPS, KeyEdit};
 use backup::BackupInfo;
 use worker::{Connection, Host, Request, SUPPORTED_REVISION, Snapshot, Worker};
 
@@ -98,13 +98,13 @@ fn load_backup(shared: State<Shared>, file: String) -> Result<[Vec<u8>; 4], Stri
 }
 
 #[tauri::command(async)]
-fn get_unfinished(shared: State<Shared>) -> Option<Unfinished> {
-    apply::unfinished(&shared.dir)
+fn get_unfinished(shared: State<Shared>) -> Option<Vec<KeyEdit>> {
+    apply::unfinished(&shared.dir).map(|u| u.edits)
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 fn dismiss_unfinished(shared: State<Shared>) {
-    apply::forget_unfinished(&shared.dir);
+    let _ = shared.requests.send(Request::Dismiss);
 }
 
 /// Brings the open window forward, or explains why this copy closes.
@@ -112,10 +112,12 @@ fn show_running_copy() {
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
     let title = transport::wide("QK100 Configurator");
+    // Explorer has a window with the same title for each taskbar button.
+    let class = transport::wide("Tauri Window");
     let text = transport::wide("Another program is using the keyboard. Close it, then try again.");
     // SAFETY: both strings are NUL-terminated and outlive the calls; null is allowed elsewhere.
     unsafe {
-        let window = FindWindowW(std::ptr::null(), title.as_ptr());
+        let window = FindWindowW(class.as_ptr(), title.as_ptr());
         if window.is_null() {
             MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONINFORMATION);
             return;

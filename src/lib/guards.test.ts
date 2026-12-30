@@ -104,3 +104,16 @@ test("closing waits for a save, then asks about unsaved changes", () => {
   expect(closeAction(true, false)).toBe("wait");
   expect(closeAction(true, true)).toBe("wait");
 });
+
+test("warns when changes remove the way out of a layer that may be on", () => {
+  const before = withEdits(mediaSwitch(factory()));
+  expect(warnings(factory(), before)).toEqual(["If layer 2 is on now, turn it off before you apply. Nothing will turn it off afterwards."]);
+  expect(warnings(before, before)).toEqual([]);
+  expect(warnings(withEdits([e(0, "F1", 0xb5)], before), before)).toEqual([]);
+});
+
+test("warns about a layer switched on from a layer that is itself switched on", () => {
+  const layers = withEdits(mediaSwitch(factory()));
+  layers[2][at("F1")] = 0xed;
+  expect(warnings(layers)).toEqual(["Nothing turns layers 2 and 3 off again."]);
+});

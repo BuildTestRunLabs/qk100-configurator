@@ -18,19 +18,44 @@ export function resolve(layers: number[][], active: number[], position: number):
   return codes.find((c) => c !== SAME_AS_BELOW) ?? 0;
 }
 
-/** Reasons these layers could leave the user stuck. Empty when safe. */
-export function warnings(layers: number[][]): string[] {
-  /** What can be reached by holding one layer key, starting from the layers that are on. */
-  const states = (on: number[]) => [on, ...[1, 2, 3].filter((n) => has(layers, on, HOLD + n)).map((n) => [...on, n])];
-  const reachable = (on: number[], code: number) => states(on).some((s) => has(layers, s, code));
+/** The layers that are on, and those with one more layer key held. */
+const states = (layers: number[][], on: number[]) => [
+  on,
+  ...[1, 2, 3].filter((n) => has(layers, on, HOLD + n)).map((n) => [...on, n]),
+];
+const reachable = (layers: number[][], on: number[], code: number) => states(layers, on).some((s) => has(layers, s, code));
 
+/** Every set of switched-on layers the user can get to from this one. Layer n is bit n. */
+function switchable(layers: number[][], from: number): Set<number> {
+  const found = new Set([from]);
+  for (const set of found) {
+    const on = [0, ...members(set)];
+    for (const n of [1, 2, 3]) if (reachable(layers, on, TOGGLE + n)) found.add(set ^ (1 << n));
+  }
+  return found;
+}
+const members = (set: number) => [1, 2, 3].filter((n) => set & (1 << n));
+
+/** Reasons these layers could leave the user stuck. Empty when safe. `saved` is what the keyboard holds now. */
+export function warnings(layers: number[][], saved = layers): string[] {
   const found: string[] = [];
   const letters = Array.from({ length: 26 }, (_, i) => 0x04 + i);
-  const missing = [...letters, 0x28, 0x29, 0x2a].filter((c) => !reachable([0], c));
+  const missing = [...letters, 0x28, 0x29, 0x2a].filter((c) => !reachable(layers, [0], c));
   if (missing.length) found.push(`No key types ${missing.map(name).join(", ")}.`);
   if (!has(layers, [0], HOLD + 1)) found.push("No key opens the Fn layer.");
-  for (const n of [1, 2, 3]) {
-    if (reachable([0], TOGGLE + n) && !reachable([0, n], TOGGLE + n)) found.push(`Nothing turns layer ${n} off again.`);
+
+  const stuck = (set: number) => !switchable(layers, set).has(0);
+  /** Without sets that only add layers to another stuck set. */
+  const smallest = (sets: number[]) => sets.filter((s) => !sets.some((t) => t !== s && (s & t) === t));
+  const names = (set: number) => (members(set).length > 1 ? "layers " : "layer ") + members(set).join(" and ");
+  const after = [...switchable(layers, 0)].filter(stuck);
+  for (const set of smallest(after)) found.push(`Nothing turns ${names(set)} off again.`);
+  // The app cannot see which layers are on now.
+  const now = [...switchable(saved, 0)].filter((s) => stuck(s) && !after.includes(s));
+  for (const set of smallest(now)) {
+    const it = members(set).length > 1 ? "them" : "it";
+    const are = members(set).length > 1 ? "are" : "is";
+    found.push(`If ${names(set)} ${are} on now, turn ${it} off before you apply. Nothing will turn ${it} off afterwards.`);
   }
   return found;
 }

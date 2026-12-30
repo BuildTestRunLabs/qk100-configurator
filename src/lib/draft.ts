@@ -39,6 +39,18 @@ export function discard(d: Draft, saved: number[][]): Draft {
   );
 }
 
+/** Follows a new read, so a key another program changed does not look like an unsaved edit. */
+export function rebase(d: Draft, old: number[][], now: number[][]): Draft {
+  const moved = [...d.steps[d.at]].filter(([key, code]) => code === savedCode(old, key) && code !== savedCode(now, key));
+  if (!moved.length) return d;
+  const steps = d.steps.map((step) => {
+    const next = new Map(step);
+    for (const [key, code] of moved) if (next.get(key) === code) next.set(key, savedCode(now, key));
+    return next;
+  });
+  return { ...d, steps };
+}
+
 export const canUndo = (d: Draft) => d.at > 0;
 export const canRedo = (d: Draft) => d.at < d.steps.length - 1;
 export const undo = (d: Draft): Draft => (canUndo(d) ? { ...d, at: d.at - 1 } : d);

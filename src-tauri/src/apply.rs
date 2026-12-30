@@ -1,5 +1,6 @@
 //! Saving key edits to the keyboard: back up, write, verify, and remember an unfinished save.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::path::Path;
@@ -10,6 +11,7 @@ use crate::backup;
 use crate::device::{WriteError, write_layer};
 use crate::keymap::Layer;
 use crate::transport::{LinkError, Transport};
+use crate::worker::SUPPORTED_REVISION;
 
 /// Folder for backups, inside the app data folder.
 pub const BACKUPS: &str = "backups";
@@ -22,17 +24,19 @@ pub struct KeyEdit {
     pub code: u8,
 }
 
-/// A save that started and did not finish.
+/// A save that started and did not finish. A layer stays here until it is verified.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unfinished {
-    /// File name of the backup taken just before.
-    pub backup: String,
+    /// Codes in effect before the save, because the keyboard may have lost them.
+    pub before: BTreeMap<u8, Vec<u8>>,
+    /// The changes wanted on those layers.
     pub edits: Vec<KeyEdit>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ApplyError {
     BadEdit,
+    Unsupported,
     Backup(String),
     /// QK Config opened before this layer. None: before anything was written.
     Stopped(Option<u8>),
@@ -45,6 +49,7 @@ impl fmt::Display for ApplyError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             ApplyError::BadEdit => write!(f, "One of the changes is not valid. Nothing was changed."),
+            ApplyError::Unsupported => write!(f, "This keyboard's firmware is not supported for changes."),
             ApplyError::Backup(e) => write!(f, "Could not save a backup, so nothing was changed: {e}"),
             ApplyError::Stopped(None) => write!(f, "Close QK Config, then apply again. Nothing was changed."),
             ApplyError::Stopped(Some(n)) => {
@@ -60,37 +65,46 @@ impl fmt::Display for ApplyError {
 }
 
 /// Saves the edits and returns the codes now in effect on every layer.
-/// `stop` is asked before each layer, never during one. `progress` gets layers done and in total.
+/// The edits go on top of what `read_layers` shows, so a layer damaged by an earlier save is
+/// repaired as well. `stop` is asked before each layer, never during one. `progress` gets
+/// layers done and in total.
 pub fn apply(
     t: &mut dyn Transport,
     dir: &Path,
     edits: &[KeyEdit],
     stop: &dyn Fn() -> bool,
     progress: &mut dyn FnMut(usize, usize),
-) -> Result<[Vec<u8>; 4], ApplyError> {
-    // Position 191 holds the marker, and no key is above it.
-    if edits.iter().any(|e| e.layer > 3 || e.position > 190) {
+) -> Result<[Layer; 4], ApplyError> {
+    if !edits.iter().all(valid) {
         return Err(ApplyError::BadEdit);
     }
     if stop() {
         return Err(ApplyError::Stopped(None));
     }
-    let before = backup::capture(t).map_err(|e| match e {
+    let now = backup::capture(t).map_err(|e| match e {
         LinkError::Disconnected => ApplyError::Unplugged,
         e => ApplyError::Backup(format!("the keyboard could not be read ({e:?})")),
     })?;
-    let path = backup::save(&dir.join(BACKUPS), &before).map_err(|e| ApplyError::Backup(e.to_string()))?;
-    let record = Unfinished {
-        backup: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-        edits: edits.to_vec(),
-    };
+    if now.revision != SUPPORTED_REVISION {
+        return Err(ApplyError::Unsupported);
+    }
+    backup::save(&dir.join(BACKUPS), &now).map_err(|e| ApplyError::Backup(e.to_string()))?;
 
-    let mut effective: [Layer; 4] = std::array::from_fn(|i| {
-        Layer::from_bytes(&before.layers[i]).expect("capture reads whole layers").effective(i)
+    let earlier = unfinished(dir).is_some();
+    let base = read_layers(dir, &now.layers).expect("capture reads whole layers");
+    let wanted: [Layer; 4] = std::array::from_fn(|i| {
+        edits
+            .iter()
+            .filter(|e| e.layer as usize == i && base[i].0[e.position as usize] != e.code)
+            .fold(base[i].clone(), |l, e| l.with_key(i, e.position, e.code))
     });
     let changed: Vec<usize> = (0..4)
-        .filter(|&i| edits.iter().any(|e| e.layer as usize == i && effective[i].0[e.position as usize] != e.code))
+        .filter(|&i| Layer::from_bytes(&now.layers[i]).is_none_or(|l| l.effective(i) != wanted[i]))
         .collect();
+    let mut record = Unfinished {
+        before: changed.iter().map(|&i| (i as u8, base[i].0.to_vec())).collect(),
+        edits: edits.iter().filter(|e| changed.contains(&(e.layer as usize))).copied().collect(),
+    };
     for (done, &i) in changed.iter().enumerate() {
         progress(done, changed.len());
         if stop() {
@@ -99,12 +113,8 @@ pub fn apply(
         if done == 0 {
             backup::write_json(&dir.join(UNFINISHED), &record).map_err(|e| ApplyError::Backup(e.to_string()))?;
         }
-        let layer = edits
-            .iter()
-            .filter(|e| e.layer as usize == i)
-            .fold(effective[i].clone(), |l, e| l.with_key(i, e.position, e.code));
-        write_layer(t, i as u8, &layer.0).map_err(|e| {
-            if done == 0 && matches!(e, WriteError::NotStarted(_)) {
+        write_layer(t, i as u8, &wanted[i].0).map_err(|e| {
+            if done == 0 && !earlier && matches!(e, WriteError::NotStarted(_)) {
                 forget_unfinished(dir);
             }
             match e {
@@ -114,15 +124,39 @@ pub fn apply(
                 WriteError::Incomplete(_) | WriteError::Mismatch => ApplyError::Damaged(i as u8),
             }
         })?;
-        effective[i] = layer;
+        record.before.remove(&(i as u8));
+        record.edits.retain(|e| e.layer as usize != i);
+        // If this fails, the old record only offers changes that are already saved.
+        let _ = backup::write_json(&dir.join(UNFINISHED), &record);
     }
     progress(changed.len(), changed.len());
     forget_unfinished(dir);
-    Ok(effective.map(|l| l.0.to_vec()))
+    Ok(wanted)
+}
+
+/// The layers in effect. One that an unfinished save may have damaged shows its keys from before.
+pub fn read_layers(dir: &Path, raw: &[Vec<u8>; 4]) -> Option<[Layer; 4]> {
+    let record = unfinished(dir);
+    let mut layers = Vec::new();
+    for (i, bytes) in raw.iter().enumerate() {
+        let before = record.as_ref().and_then(|r| r.before.get(&(i as u8)));
+        layers.push(match before {
+            Some(codes) => Layer::from_bytes(codes)?,
+            None => Layer::from_bytes(bytes)?.effective(i),
+        });
+    }
+    layers.try_into().ok()
+}
+
+/// Position 191 holds the marker, and no key is above it.
+fn valid(e: &KeyEdit) -> bool {
+    e.layer <= 3 && e.position <= 190
 }
 
 pub fn unfinished(dir: &Path) -> Option<Unfinished> {
-    serde_json::from_slice(&fs::read(dir.join(UNFINISHED)).ok()?).ok()
+    let record: Unfinished = serde_json::from_slice(&fs::read(dir.join(UNFINISHED)).ok()?).ok()?;
+    let whole = record.before.iter().all(|(&i, codes)| i <= 3 && codes.len() == 192);
+    (whole && record.edits.iter().all(valid) && !record.before.is_empty()).then_some(record)
 }
 
 pub fn forget_unfinished(dir: &Path) {
@@ -260,11 +294,100 @@ mod tests {
         assert_eq!(run(&mut sim, &dir, &edits), Err(ApplyError::Unplugged));
         let left = unfinished(&dir.0).unwrap();
         assert_eq!(left.edits, edits);
-        assert!(backup::load(&dir.0.join("backups").join(&left.backup)).is_ok());
         sim.fault = None;
         run(&mut sim, &dir, &edits).unwrap();
         assert_eq!(unfinished(&dir.0), None);
         assert_eq!(sim.layers[1][13], 0xB9);
+    }
+
+    /// A keyboard with two keys on layer 1 changed earlier, and a save of a third cut off after the erase.
+    fn interrupted(dir: &Folder) -> SimTransport {
+        let mut sim = SimTransport::new();
+        sim.layers[1] = Layer([0; 192]).with_key(1, 20, 0x05).with_key(1, 21, 0x06).0;
+        cut_off(&mut sim, dir, &[e(1, 13, 0xB9)]);
+        assert_ne!(sim.layers[1][191], 0xA5, "the layer should be damaged");
+        sim
+    }
+
+    /// Unplugs just after the first data packet of the next save.
+    fn cut_off(sim: &mut SimTransport, dir: &Folder, edits: &[KeyEdit]) {
+        let mut trial = SimTransport::new();
+        crate::backup::capture(&mut trial).unwrap();
+        sim.sent.clear();
+        // The capture, then lead-in, request and one data packet.
+        sim.fault = Some(Fault::DisconnectAfter(trial.sent.len() as u32 + 3));
+        assert_eq!(run(sim, dir, edits), Err(ApplyError::Unplugged));
+        sim.fault = None;
+    }
+
+    fn keys(sim: &SimTransport) -> [u8; 3] {
+        [13, 20, 21].map(|p| sim.layers[1][p])
+    }
+
+    #[test]
+    fn applying_again_after_an_interruption_keeps_the_other_keys() {
+        let dir = Folder::new("again");
+        let mut sim = interrupted(&dir);
+        run(&mut sim, &dir, &[e(1, 13, 0xB9)]).unwrap();
+        assert_eq!(keys(&sim), [0xB9, 0x05, 0x06]);
+        assert_eq!(unfinished(&dir.0), None);
+    }
+
+    #[test]
+    fn two_interruptions_keep_the_other_keys() {
+        let dir = Folder::new("twice");
+        let mut sim = interrupted(&dir);
+        cut_off(&mut sim, &dir, &[e(1, 13, 0xB9)]);
+        run(&mut sim, &dir, &[e(1, 13, 0xBA)]).unwrap();
+        assert_eq!(keys(&sim), [0xBA, 0x05, 0x06]);
+    }
+
+    #[test]
+    fn a_refused_retry_does_not_forget_the_damaged_layer() {
+        let dir = Folder::new("refused");
+        let mut sim = interrupted(&dir);
+        sim.fault = Some(Fault::RefuseWrites);
+        assert_eq!(run(&mut sim, &dir, &[e(1, 13, 0xB9)]), Err(ApplyError::Refused(1)));
+        sim.fault = None;
+        run(&mut sim, &dir, &[e(1, 13, 0xB9)]).unwrap();
+        assert_eq!(keys(&sim), [0xB9, 0x05, 0x06]);
+    }
+
+    #[test]
+    fn saving_another_layer_repairs_the_damaged_one() {
+        let dir = Folder::new("repair");
+        let mut sim = interrupted(&dir);
+        run(&mut sim, &dir, &[e(0, 5, 0x09)]).unwrap();
+        assert_eq!((sim.layers[0][5], keys(&sim)), (0x09, [0x45, 0x05, 0x06]));
+        assert_eq!(unfinished(&dir.0), None);
+    }
+
+    #[test]
+    fn applying_nothing_puts_the_keys_from_before_back() {
+        let dir = Folder::new("before");
+        let mut sim = interrupted(&dir);
+        run(&mut sim, &dir, &[]).unwrap();
+        assert_eq!(keys(&sim), [0x45, 0x05, 0x06]);
+    }
+
+    #[test]
+    fn a_finished_layer_is_no_longer_unfinished() {
+        let dir = Folder::new("half");
+        let mut sim = SimTransport::new();
+        let started = Cell::new(false);
+        let edits = [e(0, 5, 9), e(1, 5, 9)];
+        apply(&mut sim, &dir.0, &edits, &|| started.get(), &mut |done, _| started.set(done > 0)).unwrap_err();
+        assert_eq!(unfinished(&dir.0).unwrap().edits, [e(1, 5, 9)]);
+    }
+
+    #[test]
+    fn other_firmware_is_never_written() {
+        let dir = Folder::new("firmware");
+        let mut sim = SimTransport::new();
+        sim.revision = 0x0126;
+        let error = run(&mut sim, &dir, &[e(1, 13, 0xB9)]).unwrap_err().to_string();
+        assert_eq!(error, "This keyboard's firmware is not supported for changes.");
+        assert_eq!(writes(&sim), 0);
     }
 
     #[test]

@@ -16,7 +16,7 @@ export const snapshot = {
 export const ready = { connection: { state: "ready" }, snapshot };
 
 /** How the stand-in keyboard answers a save. "half" saves the lowest layer only; "hang" waits for finish(). */
-export type SaveMode = "ok" | "fail" | "half" | "hang";
+export type SaveMode = "ok" | "fail" | "half" | "hang" | "hangThenFail";
 
 /** Opens the app against a stand-in for the Rust side. `replies` adds or replaces command results. */
 export async function open(page: Page, state: unknown, delay = 0, replies: Record<string, unknown> = {}) {
@@ -26,6 +26,7 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
       w.calls = [];
       w.saves = [];
       w.saveMode = "ok";
+      w.unfinished = null;
       w.current = structuredClone(state);
       let handler = 0;
       let next = 1;
@@ -43,7 +44,10 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
         get_layout: () => keys,
         get_factory: () => layers,
         list_backups: () => [],
-        get_unfinished: () => null,
+        get_unfinished: () => w.unfinished,
+        dismiss_unfinished: () => {
+          w.unfinished = null;
+        },
         "plugin:event|listen": (args) => {
           if (args.event === "state") handler = args.handler;
           else w.closeHandler = args.handler;
@@ -51,13 +55,21 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
         },
         apply_keys: async ({ edits }) => {
           w.saves.push(edits);
-          if (w.saveMode === "hang") await new Promise<void>((done) => (w.finish = done));
-          if (w.saveMode === "fail") throw "Layer 1 was not saved correctly.";
+          w.push({ connection: { state: "applying", done: 0, total: 1 }, snapshot: w.current.snapshot });
+          if (w.saveMode.startsWith("hang")) await new Promise<void>((done) => (w.finish = done));
+          if (w.saveMode === "fail" || w.saveMode === "hangThenFail") {
+            // As in Rust: the damaged layer shows its keys from before, and the save is remembered.
+            w.unfinished = edits;
+            store([]);
+            throw "Layer 1 was not saved correctly.";
+          }
           if (w.saveMode === "half") {
             const first = Math.min(...edits.map((e: any) => e.layer));
+            w.unfinished = edits.filter((e: any) => e.layer !== first);
             store(edits.filter((e: any) => e.layer === first));
             throw "The keyboard was unplugged while saving.";
           }
+          w.unfinished = null;
           store(edits);
         },
       };

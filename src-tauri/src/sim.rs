@@ -14,6 +14,8 @@ pub enum Fault {
     RepeatPacket,
     /// Accept write requests but lose the reply.
     LoseWriteReply,
+    /// Refuse write requests, answer everything else.
+    RefuseWrites,
 }
 
 pub struct SimTransport {
@@ -125,6 +127,7 @@ impl Transport for SimTransport {
             return Ok(());
         }
         let refuse = match &mut self.fault {
+            Some(Fault::RefuseWrites) => p[1] == 0x11,
             Some(Fault::Reject(n)) if *n > 0 => {
                 *n -= 1;
                 true

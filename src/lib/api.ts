@@ -18,11 +18,6 @@ export interface BackupInfo {
   created: number;
 }
 
-export interface Unfinished {
-  backup: string;
-  edits: KeyEdit[];
-}
-
 export interface Snapshot {
   revision: number;
   writable: boolean;
@@ -55,7 +50,8 @@ export const applyKeys = (edits: KeyEdit[]) => invoke<void>("apply_keys", { edit
 export const getFactory = () => invoke<number[][]>("get_factory");
 export const listBackups = () => invoke<BackupInfo[]>("list_backups");
 export const loadBackup = (file: string) => invoke<number[][]>("load_backup", { file });
-export const getUnfinished = () => invoke<Unfinished | null>("get_unfinished");
+/** The changes a save did not finish. Until the next save, the keys from before are shown as saved. */
+export const getUnfinished = () => invoke<KeyEdit[] | null>("get_unfinished");
 export const dismissUnfinished = () => invoke<void>("dismiss_unfinished");
 
 /** Calls `update` with the current state, then on every change. */
