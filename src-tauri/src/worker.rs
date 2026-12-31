@@ -933,7 +933,7 @@ mod tests {
     fn an_interrupted_picture_can_be_sent_again() {
         let (host, mut w) = plugged_in();
         settle(&mut w);
-        host.0.lock().unwrap().fault_after = Some(5);
+        host.0.lock().unwrap().fault_after = Some(9);
         assert_eq!(send(&mut w).0.unwrap_err(), "The keyboard was unplugged. The picture on it is incomplete. Plug it in, then send it again.");
         assert_eq!(screen::kept(&pictures(&w), 1), Some((picture(), false)));
         // Nothing more is damaged if the next try does not even start.
@@ -1013,7 +1013,7 @@ mod tests {
         settle(&mut w);
         host.0.lock().unwrap().ops.clear();
         send(&mut w).0.unwrap();
-        assert_eq!(host.0.lock().unwrap().ops, [0x18, 0x72, 0x02]);
+        assert_eq!(host.0.lock().unwrap().ops, [0x18, 0x28, 0x02, 0x18, 0x72, 0x02]);
         assert_eq!(synced(&host, &mut w, Instant::now()), 1);
         std::fs::remove_dir_all(&w.dir).unwrap();
     }

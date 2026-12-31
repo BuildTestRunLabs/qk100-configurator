@@ -81,20 +81,23 @@ pub fn set_clock(t: &mut dyn Transport, now: &dyn Fn() -> Payload, stop: &dyn Fn
         if attempt > 0 && stop() {
             break;
         }
-        result = command(t, &protocol::begin())
-            .and_then(|_| command(t, &protocol::clock_request()))
-            .and_then(|_| {
-                t.pause(GAP);
-                t.send(&now())?;
-                t.pause(SETTLE);
-                command(t, &protocol::commit()).map(|_| ())
-            });
+        result = send_clock_packet(t, now);
         match result {
             Ok(()) | Err(LinkError::Disconnected) => break,
             Err(_) => t.pause(RECOVERY),
         }
     }
     result
+}
+
+/// `packet` is asked for as late as possible, because it may hold the time.
+fn send_clock_packet(t: &mut dyn Transport, packet: &dyn Fn() -> Payload) -> Result<(), LinkError> {
+    command(t, &protocol::begin())?;
+    command(t, &protocol::clock_request())?;
+    t.pause(GAP);
+    t.send(&packet())?;
+    t.pause(SETTLE);
+    command(t, &protocol::commit()).map(|_| ())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,8 +154,9 @@ fn upload_once(
     damaged: &mut bool,
 ) -> Result<(), UploadError> {
     let failed = |damaged: bool, e| if damaged { UploadError::Incomplete(e) } else { UploadError::NotStarted(e) };
-    command(t, &protocol::begin())
-        .and_then(|_| command(t, &protocol::picture_request(slot, chunks.len() as u16)))
+    send_clock_packet(t, &|| protocol::select_slot(slot))
+        .and_then(|_| command(t, &protocol::begin()))
+        .and_then(|_| command(t, &protocol::picture_request(chunks.len() as u16)))
         .map_err(|e| failed(*damaged, e))?;
     progress(0, chunks.len());
     for (i, chunk) in chunks.iter().enumerate() {
@@ -548,6 +552,30 @@ mod tests {
         Picture { slot: 1, delays: vec![20, 30], frames }
     }
 
+    /// The commands before the data: one transfer selects the slot, the next is the picture.
+    const START: &[u8] = &[0x18, 0x28, 0x02, 0x18, 0x72];
+
+    #[test]
+    fn each_picture_goes_to_its_own_slot() {
+        let mut sim = SimTransport::new();
+        for slot in [3, 0, 2, 1] {
+            let p = Picture { slot, delays: vec![20], frames: vec![slot + 1; FRAME] };
+            upload(&mut sim, &p, &|| false, &mut |_, _| {}).unwrap();
+            assert_eq!(sim.shown, Some(slot));
+        }
+        for (slot, data) in (1..).zip(&sim.pictures) {
+            assert_eq!((data.len(), data[256]), (16 * CHUNK, slot));
+        }
+    }
+
+    #[test]
+    fn no_picture_is_sent_if_the_slot_was_not_selected() {
+        let mut sim = SimTransport::new();
+        sim.fault = Some(Fault::DisconnectAfter(3));
+        assert!(matches!(upload(&mut sim, &picture(), &|| false, &mut |_, _| {}), Err(UploadError::NotStarted(_))));
+        assert!(!ops(&sim).contains(&0x72));
+    }
+
     #[test]
     fn a_picture_arrives_whole_and_is_shown() {
         let mut sim = SimTransport::new();
@@ -555,8 +583,8 @@ mod tests {
         upload(&mut sim, &picture(), &|| false, &mut |done, total| seen.push((done, total))).unwrap();
         assert_eq!(sim.pictures[1], picture().chunks().concat());
         assert_eq!((sim.pictures[0].len(), sim.shown), (0, Some(1)));
-        assert_eq!(ops(&sim), [0x18, 0x72, 0x02]);
-        assert_eq!((sim.sent[1][2], sim.sent[1][8], sim.sent[1][9]), (1, 32, 0));
+        assert_eq!(ops(&sim), [START, &[0x02]].concat());
+        assert_eq!(sim.clock, None);
         assert_eq!((seen[0], seen.len(), seen[32]), ((0, 32), 33, (32, 32)));
     }
 
@@ -565,7 +593,7 @@ mod tests {
         let mut sim = SimTransport::new();
         sim.fault = Some(Fault::LoseChunkReply(3));
         assert_eq!(upload(&mut sim, &picture(), &|| false, &mut |_, _| {}), Ok(()));
-        assert_eq!(ops(&sim), [0x18, 0x72, 0x18, 0x72, 0x02]);
+        assert_eq!(ops(&sim), [START, START, &[0x02]].concat());
         assert_eq!(sim.pictures[1], picture().chunks().concat());
         assert!(sim.waited_ms >= 2200);
     }
@@ -579,20 +607,20 @@ mod tests {
             asked.get() > 5
         };
         assert_eq!(upload(&mut sim, &picture(), &stop, &mut |_, _| {}), Err(UploadError::Stopped));
-        assert_eq!(ops(&sim), [0x18, 0x72]);
+        assert_eq!(ops(&sim), START);
         // The keyboard had time to give up, so the next command is not disturbed.
         assert!(read_layer(&mut sim, 0).is_ok());
 
         let mut sim = SimTransport::new();
-        sim.fault = Some(Fault::DisconnectAfter(5));
+        sim.fault = Some(Fault::DisconnectAfter(9));
         let result = upload(&mut sim, &picture(), &|| false, &mut |_, _| {});
         assert_eq!(result, Err(UploadError::Incomplete(LinkError::Disconnected)));
-        assert_eq!(ops(&sim), [0x18, 0x72]);
+        assert_eq!(ops(&sim), START);
     }
 
     #[test]
     fn stopping_before_the_first_chunk_changes_nothing() {
-        for (asks, sent) in [(0, vec![]), (1, vec![0x18, 0x72])] {
+        for (asks, sent) in [(0, vec![]), (1, START.to_vec())] {
             let mut sim = SimTransport::new();
             let asked = std::cell::Cell::new(0);
             let stop = || asked.replace(asked.get() + 1) >= asks;
@@ -609,7 +637,7 @@ mod tests {
         // Once before the try and once before each chunk.
         let stop = || asked.replace(asked.get() + 1) >= 4;
         assert_eq!(upload(&mut sim, &picture(), &stop, &mut |_, _| {}), Err(UploadError::Stopped));
-        assert_eq!(ops(&sim), [0x18, 0x72]);
+        assert_eq!(ops(&sim), START);
     }
 
     #[test]
@@ -626,7 +654,7 @@ mod tests {
         let mut sim = SimTransport::new();
         sim.fault = Some(Fault::RefuseCommit);
         assert_eq!(upload(&mut sim, &picture(), &|| false, &mut |_, _| {}), Ok(()));
-        assert_eq!(ops(&sim), [0x18, 0x72, 0x02]);
+        assert_eq!(ops(&sim), [START, &[0x02]].concat());
     }
 
     #[test]

@@ -94,11 +94,18 @@ test("a long GIF asks how to shorten it", async ({ page }) => {
   await expect(page.getByText("The app loads only the first 500 of its 501 frames.")).toBeVisible();
 });
 
-test("slots 3 and 4 are shown but cannot be filled", async ({ page }) => {
-  await show(page, { 1: { raw: white(1), whole: false } });
+test("all four slots can be filled", async ({ page }) => {
+  await show(page, { 3: { raw: white(3), whole: false } });
+  await expect(page.getByRole("radio", { name: /^Slot/ })).toHaveCount(4);
   await expect(page.getByText("Incomplete", { exact: true })).toBeVisible();
-  for (const n of [1, 2]) await expect(slot(page, `Slot ${n}`)).toBeEnabled();
-  for (const n of [3, 4]) await expect(slot(page, `Slot ${n}`)).toBeDisabled();
+  for (const n of [3, 4]) {
+    await slot(page, `Slot ${n}`).check();
+    await button(page, "Hopping key").click();
+    await page.getByRole("slider", { name: "Time per frame" }).fill("100");
+    await deliver(page);
+    await expect.poll(() => sent(page)).toMatchObject({ slot: n - 1, frames: 40, delay: 50 });
+    await expect(send(page)).toBeEnabled();
+  }
 });
 
 test("a file goes into the library and can be used for another slot", async ({ page }) => {
@@ -261,7 +268,7 @@ test("a picture can be zoomed and dragged", async ({ page }) => {
 test("an empty slot tells how to get a GIF, and slot 1 how it differs", async ({ page }) => {
   await show(page);
   await expect(page.getByText("Speeds up as you type")).toBeVisible();
-  await expect(page.getByText("Plays at your speed")).toHaveCount(1);
+  await expect(page.getByText("Plays at your speed")).toHaveCount(3);
   await expect(page.getByText("download a GIF to this PC")).toBeVisible();
   await button(page, "Falling keys").click();
   await expect(page.getByText("download a GIF to this PC")).toHaveCount(0);

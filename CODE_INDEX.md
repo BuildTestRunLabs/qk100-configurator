@@ -10,7 +10,8 @@ Packet building and parsing. No I/O.
 | `Section`, `Section::packets` | Readable storage areas and their size in packets |
 | `read_request`, `write_request`, `clock_request` | Command packets with parameters |
 | `clock` | The data packet that sets the clock |
-| `picture_request` | Announces a picture for a slot |
+| `select_slot` | Selects the slot for the next picture |
+| `picture_request` | Announces a picture |
 | `begin`, `commit`, `finish` | Session control packets |
 | `is_ack`, `is_pending`, `checksum` | Whether a reply accepts the command; the sum a commit reply carries |
 | `parse_device_info` | USB IDs and revision from op `05` |
@@ -59,7 +60,7 @@ Transactions with the keyboard.
 |--------|---------|
 | `command` | Send one command and check the reply |
 | `write_section`, `write_layer`, `WriteError` | Replace one section and read it back; the error says whether anything was erased |
-| `set_clock` | Set the keyboard's clock |
+| `set_clock`, `send_clock_packet` | Set the keyboard's clock; the transfer for that and for selecting a slot |
 | `upload`, `upload_once`, `UploadError` | Replace a picture; a lost answer starts again from the first chunk |
 | `write_once`, `start_write`, `send_data` | The safe-to-repeat and the erasing halves of a write |
 | `read_once` | One read with its checksum result |
@@ -161,7 +162,7 @@ Tauri setup, the commands, the `state` event, minimising to the tray, and stayin
 The two pages. They show draft bytes and report edits; the clock row and "Send again" act at once.
 
 ## src/lib/Screen.svelte
-The Screen page: the slots, one choice for each, the moving preview, the library, and `packed`, which makes the bytes to send. It stays loaded once opened.
+The Screen page: four slots, one choice for each, the moving preview, the library, and `packed`, which makes the bytes to send. It stays loaded once opened.
 
 ## src/lib/picture.ts
 | Symbol | Purpose |

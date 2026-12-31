@@ -67,16 +67,23 @@ pub fn clock_request() -> Payload {
     p
 }
 
-/// Asks to replace the picture in a slot. The firmware does not check the slot, so it must be 0 or 1.
-pub fn picture_request(slot: u8, chunks: u16) -> Payload {
+/// The packet after `clock_request` that selects the slot for the next picture, 0 to 3. The clock stays as it is.
+pub fn select_slot(slot: u8) -> Payload {
+    let mut p = [0; 64];
+    p[..2].copy_from_slice(&[0x5A, slot]);
+    p[62..].copy_from_slice(&[0xAA, 0x55]);
+    p
+}
+
+/// Asks to replace the picture in the slot selected before. The request itself cannot name one.
+pub fn picture_request(chunks: u16) -> Payload {
     let mut p = command(0x72);
-    p[2] = slot;
     p[8..10].copy_from_slice(&chunks.to_le_bytes());
     p
 }
 
 /// The packet that sets the clock. Weekday 0 is Sunday.
-/// `5A` in byte 2 means "set the time". In byte 0 it would also change the screen.
+/// `5A` in byte 2 means "set the time". In byte 0 it would select a slot for pictures.
 pub fn clock(year: u16, month: u8, day: u8, hour: u8, minute: u8, second: u8, weekday: u8) -> Payload {
     let mut p = [0; 64];
     p[2..9].copy_from_slice(&[0x5A, (year % 100) as u8, month, day, hour, minute, second]);
@@ -161,13 +168,16 @@ mod tests {
     #[test]
     fn picture_requests() {
         let mut expected = [0; 64];
-        (expected[0], expected[1], expected[2], expected[8], expected[9]) = (0x04, 0x72, 1, 0xEA, 0x07);
-        assert_eq!(picture_request(1, 2026), expected);
+        (expected[0], expected[1], expected[8], expected[9]) = (0x04, 0x72, 0xEA, 0x07);
+        assert_eq!(picture_request(2026), expected);
+        let mut expected = [0; 64];
+        (expected[0], expected[1], expected[62], expected[63]) = (0x5A, 3, 0xAA, 0x55);
+        assert_eq!(select_slot(3), expected);
     }
 
     #[test]
     fn clock_packet() {
-        // Wednesday 2026-12-30, 14:05:09. Byte 0 stays 0: 5A there changes the screen.
+        // Wednesday 2026-12-30, 14:05:09. Byte 0 stays 0: 5A there selects a slot for pictures.
         let mut expected = [0; 64];
         expected[2..11].copy_from_slice(&[0x5A, 26, 12, 30, 14, 5, 9, 0, 3]);
         expected[62..].copy_from_slice(&[0xAA, 0x55]);

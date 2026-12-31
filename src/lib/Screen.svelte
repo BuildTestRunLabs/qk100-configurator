@@ -2,7 +2,7 @@
   import { SvelteMap } from "svelte/reactivity";
   import { animations, make } from "./animations";
   import { keptPicture, listPictures, openOriginal, openPicture, openPictures, savePicture, type Kept, type Library } from "./api";
-  import { CLOSEST, FASTEST, HEIGHT, SLOTS, SLOWEST, WIDTH, area, duration, first, frameOf, fromPixels, limits, load, pace, pack, shorten, toFile, toPixels, typingPace, type Loaded, type Shortening } from "./picture";
+  import { CLOSEST, FASTEST, HEIGHT, SLOWEST, WIDTH, area, duration, first, frameOf, fromPixels, limits, load, pace, pack, shorten, toFile, toPixels, typingPace, type Loaded, type Shortening } from "./picture";
 
   interface Props {
     /** Whether the page is the one on show. */
@@ -293,13 +293,6 @@
       <span><strong>Slot {i + 1}</strong><span>{i === 0 ? "Speeds up as you type" : "Plays at your speed"}</span><span id="slot-{i}">{last ? (last.whole ? some(last.raw[1]) : "Incomplete") : "Not known"}</span></span>
     </label>
   {/each}
-  {#each { length: SLOTS - limits.length } as _, i}
-    <label class="off">
-      <input type="radio" name="slot" disabled aria-label="Slot {limits.length + i + 1}" aria-describedby="off-{i}" />
-      <canvas aria-hidden="true" width={WIDTH} height={HEIGHT}></canvas>
-      <span><strong>Slot {limits.length + i + 1}</strong><span id="off-{i}">Cannot be filled safely yet</span></span>
-    </label>
-  {/each}
 </fieldset>
 
 <div class="columns">
@@ -433,10 +426,6 @@
   .slots label:focus-within:has(:focus-visible) {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
-  }
-  .slots .off {
-    color: var(--muted);
-    cursor: default;
   }
   .slots input {
     position: absolute;

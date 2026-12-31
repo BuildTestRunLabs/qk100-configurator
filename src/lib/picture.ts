@@ -4,10 +4,8 @@ import { apng } from "./apng";
 
 export const WIDTH = 135;
 export const HEIGHT = 240;
-/** Most frames in each slot that can be filled. */
-export const limits = [40, 128];
-/** Slots on the keyboard. Filling the third one overwrote the first. */
-export const SLOTS = 4;
+/** Most frames in each slot. */
+export const limits = [40, 128, 128, 128];
 /** Milliseconds a frame can stay. The keyboard plays anything shorter at 50. */
 export const FASTEST = 32;
 export const SLOWEST = 500;

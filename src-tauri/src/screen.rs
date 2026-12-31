@@ -15,9 +15,7 @@ pub const FRAME: usize = 64_800;
 pub const CHUNK: usize = 4096;
 const HEADER: usize = 256;
 /// Most frames each slot holds. More would run into the next slot.
-/// The keyboard has two more slots, on a second memory chip. They must stay out: after an upload to
-/// the third one, the first slot showed that picture. The cause is not known (hardware-checks.md).
-const LIMITS: [usize; 2] = [40, 128];
+const LIMITS: [usize; 4] = [40, 128, 128, 128];
 const ORIGINALS: [&str; 2] = ["Original 1.gif", "Original 2.gif"];
 /// The page opens no larger file.
 const MOST_BYTES: usize = 50 * 1024 * 1024;
@@ -192,7 +190,7 @@ mod tests {
     #[test]
     fn only_pictures_that_fit_their_slot_are_accepted() {
         for (slot, frames, fits) in
-            [(0, 1, true), (0, 40, true), (0, 41, false), (1, 128, true), (1, 129, false), (2, 1, false), (3, 1, false), (0, 0, false)]
+            [(0, 1, true), (0, 40, true), (0, 41, false), (1, 128, true), (1, 129, false), (2, 128, true), (3, 128, true), (3, 129, false), (4, 1, false), (0, 0, false)]
         {
             assert_eq!(Picture::parse(&picture(slot, frames)).is_some(), fits, "{slot} {frames}");
         }

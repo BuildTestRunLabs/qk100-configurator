@@ -23,7 +23,7 @@ pub enum Fault {
     RefuseWrites,
     /// Store this chunk of a picture, but lose the answer, once.
     LoseChunkReply(usize),
-    /// Refuse the command that ends a transfer.
+    /// Refuse the command that ends the transfer of a picture.
     RefuseCommit,
 }
 
@@ -47,6 +47,8 @@ pub struct SimTransport {
     pub pictures: [Vec<u8>; 4],
     /// The slot on the screen.
     pub shown: Option<u8>,
+    /// The slot the next upload goes to. Only a clock packet with 5A in byte 0 changes it.
+    slot: u8,
     /// Slot, chunks announced and chunks received.
     receiving: Option<(u8, usize, usize)>,
     /// What is being written and packets received so far. None: the clock.
@@ -80,6 +82,7 @@ impl SimTransport {
             busy: 1,
             pictures: Default::default(),
             shown: None,
+            slot: 0,
             receiving: None,
             writing: None,
             replies: VecDeque::new(),
@@ -139,7 +142,7 @@ impl SimTransport {
                 return Some(Vec::new());
             }
             0x72 => {
-                self.receiving = Some((p[2], u16::from_le_bytes([p[8], p[9]]).into(), 0));
+                self.receiving = Some((self.slot, u16::from_le_bytes([p[8], p[9]]).into(), 0));
                 return Some(Vec::new());
             }
             0x12 => (self.lighting.to_vec(), 1),
@@ -165,7 +168,12 @@ impl Transport for SimTransport {
         self.idle_ms = 0;
         if let Some((what, n)) = self.writing {
             let Some(section) = what else {
-                self.clock = Some(*p);
+                if p[0] == 0x5A {
+                    self.slot = p[1];
+                }
+                if p[2] == 0x5A {
+                    self.clock = Some(*p);
+                }
                 self.writing = None;
                 return Ok(());
             };
@@ -190,7 +198,7 @@ impl Transport for SimTransport {
         let refuse = match &mut self.fault {
             Some(Fault::RefuseWrites) => matches!(p[1], 0x11 | 0x13 | 0x17),
             Some(Fault::RefuseOnce) => true,
-            Some(Fault::RefuseCommit) => p[1] == 0x02,
+            Some(Fault::RefuseCommit) => p[1] == 0x02 && self.shown.is_some(),
             Some(Fault::Reject(n)) if *n > 0 => {
                 *n -= 1;
                 true

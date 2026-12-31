@@ -143,7 +143,7 @@ Found on 2026-12-30 while planning the lighting stage. Corrects design sections 
 | Settings bytes 9 and 10 | Time format and date order. Which value means which needs a look | I |
 | Accepting op `13` or `17` | Erases the section at once, before any data (`3772`). Op `11` does not | O |
 | Lights changed with the keyboard's own keys | Kept at `8000`, which no read op returns. Op `12` returns what a PC last wrote | O |
-| Clock packet | Byte 2 = `5A` sets the time from bytes 3 to 8 and the weekday from byte 10. Byte 0 = `5A` also changes a screen selection, so leave it 0 (`327C`) | O |
+| Clock packet | Byte 2 = `5A` sets the time from bytes 3 to 8 and the weekday from byte 10. Byte 0 = `5A` selects the picture slot in byte 1 for the next op `72`; leave it 0 to set only the clock (`327C`). QK Config sends both at once (`0044F105` to `0044F1CD`) | O |
 | Busy after a clock packet | The commit that follows is answered with byte 3 = `00` at first, and `01` about 16 ms after it is sent. `00` means not processed yet, so ask again; it is not a refusal | Seen on the keyboard |
 | After a clock packet | The packet that sets the time also sets the page number to 0 and redraws the main page (`327C`). A picture on the screen should therefore disappear; not yet seen on a keyboard | O |
 | What is lit | Six RGB lights in the bar above the screen, three on each side. This board has no lights under the keys (reported by the user; the firmware drives six) | O |
@@ -163,13 +163,13 @@ Added 2026-12-31, from the firmware and QK Config's upload routine (`43A2F6`). `
 | Item | Finding | Tag |
 |---|---|---|
 | Slot addresses | Slot 0 `498000` and slot 1 `711000` in the first memory chip; slots 2 and 3 at `0` and `800000` in a second one (`384A`) | O |
-| Slot check | None. Any other slot number leaves the address from before in use | O |
+| Slot choice | Op `72` does not name a slot. The one selected before by a clock packet is used, slot 0 after a start (`327C`, `384A`). Any number above 3 leaves the address from before in use | O |
 | Op `38` | Uploads to address 0 of the chip last used. Must never be sent | O |
 | Chunk | 4096 bytes. The keyboard erases one 4 KB sector, writes it, then answers `01 5A 02` on interface 2 (`32EC`, `698A`) | O |
 | Start of an upload | Erases nothing by itself. The first chunk replaces the header | O |
 | Stalled upload | Given up after 2000 timer steps without data, 2 seconds as measured for other ops (`3BD6`). Chunks already written stay | O |
 | End of an upload | The keyboard switches to the slot just written | O |
-| Room | Slot 0 has 2,592,768 bytes up to slot 1: 633 chunks, exactly 40 frames. 128 frames in slot 1 end at `EFB000`. In the second chip, 128 frames in slot 2 end at `7EA000`, before slot 3. An upload to slot 2 damaged slot 0: see `hardware-checks.md` | O |
+| Room | Slot 0 has 2,592,768 bytes up to slot 1: 633 chunks, exactly 40 frames. 128 frames in slot 1 end at `EFB000`. In the second chip, 128 frames in slot 2 end at `7EA000`, before slot 3. Slots 2 and 3 have not been written yet: before the slot was selected properly, every upload went to slot 0 | O |
 | Delays, slot 1 | Units of 2 ms. Values below 16 (32 ms) are played as 25 (50 ms) (`EF92`) | O |
 | Delays, slot 0 | The stored ones are not used. The frame time falls from 250 to 25 units, 500 to 50 ms, by the keys pressed in the last full second: 0, 1 to 3, 4 to 8, 9 to 12, or more give 500, 166, 82, 62, 50 ms (`0476`, counted in `27DA`). The other slots never do this (`EF92`) | O |
 | Reading pictures back | No command for it was found | I |
