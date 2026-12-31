@@ -184,7 +184,7 @@ The QK100 has six effects, 1 to 6. The firmware treats 0 as 6, which blanks the 
 
 The firmware can read back every section the app writes, except LCD animations and the clock. The app reads all of them on connect and verifies each write. Only the LCD tab says "last uploaded from this PC".
 
-Never send `20`, `22`, `23`, `26`, `27`, `38`, `AB`, `E0` or `F5`. Their purpose is unknown or they do nothing useful on this keyboard. `38` starts an LCD upload like `72`.
+Never send `20`, `22`, `23`, `26`, `27`, `38`, `AB`, `E0` or `F5`. Their purpose is unknown or they do nothing useful on this keyboard. `38` starts an LCD upload like `72`, but to address 0, where the keyboard's own graphics may be.
 
 ### 5.4 Macros
 
@@ -214,7 +214,7 @@ As read, its hourly clock sync overwrites the chosen sleep and response values. 
 
 ### 5.6 LCD animation
 
-- Header of 256 bytes, filled with `FF`: byte 0 = frame count, byte 1 onward = one delay per frame in units of 2 ms. Clamp to 30 to 500 ms, the range QK Config documents.
+- Header of 256 bytes, filled with `FF`: byte 0 = frame count, byte 1 onward = one delay per frame in units of 2 ms. Clamp to 32 to 500 ms: the firmware plays anything shorter at 50 ms. Slot 0 ignores the delays and follows typing speed.
 - Then each frame as 135 x 240 RGB565, 64,800 bytes. Low byte first (A). Orientation is unknown (C); test with a four-colour corner pattern.
 - Op `72`: byte 2 = slot, bytes 8 and 9 = chunk count, little-endian. Slots are 0 to 3 (A). Slot 0 appears to hold only 40 frames (B), so the limit is per slot, not 128 everywhere.
 - Send 4096-byte chunks on interface 2, padded with `FF`, waiting up to 300 ms for an input report after each. Then wait 80 ms and commit.

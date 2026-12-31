@@ -145,7 +145,7 @@ Found on 2026-12-30 while planning the lighting stage. Corrects design sections 
 | Lights changed with the keyboard's own keys | Kept at `8000`, which no read op returns. Op `12` returns what a PC last wrote | O |
 | Clock packet | Byte 2 = `5A` sets the time from bytes 3 to 8 and the weekday from byte 10. Byte 0 = `5A` also changes a screen selection, so leave it 0 (`327C`) | O |
 | Busy after a clock packet | The commit that follows is answered with byte 3 = `00` at first, and `01` about 16 ms after it is sent. `00` means not processed yet, so ask again; it is not a refusal | Seen on the keyboard |
-| After a clock packet | The screen page is reset and redrawn. An animation may stop showing | I |
+| After a clock packet | The packet that sets the time also sets the page number to 0 and redraws the main page (`327C`). A picture on the screen should therefore disappear; not yet seen on a keyboard | O |
 | What is lit | Six RGB lights in the bar above the screen, three on each side. This board has no lights under the keys (reported by the user; the firmware drives six) | O |
 | Colour of effect 5 (Scan) | `530A` and `58A8` use one of 8 built-in colours if the colour number at `20000191` is below 8, else the rainbow. They never read the stored RGB or byte 8. `3460` sets the number to `FF` when lighting is loaded, so a PC write gives the rainbow. Only events `99` and `9A` (Light Clr+ and Light Clr-) are seen to change it | O |
 | Several chosen colours | Not possible. Lighting holds one RGB (`3460`), and many colours come from fixed tables in the firmware | O |
@@ -155,3 +155,23 @@ Found on 2026-12-30 while planning the lighting stage. Corrects design sections 
 | Num Lock light | Lights 3 to 5 are drawn white the same way. The code does it while the Num Lock bit is 0, which looks like "off"; the user describes "on". Needs a look | O, meaning open |
 
 The keyboard as read: effect 4, colour `FF0000`, one colour, brightness 1, speed 3; sleep 2, byte 7 = 7, byte 8 = 2, bytes 9 and 10 = 0.
+
+## Screen pictures in detail
+
+Added 2026-12-31, from the firmware and QK Config's upload routine (`43A2F6`). Nothing here has been sent to a keyboard yet.
+
+| Item | Finding | Tag |
+|---|---|---|
+| Slot addresses | Slot 0 `498000` and slot 1 `711000` in the first memory chip; slots 2 and 3 at `0` and `800000` in a second one (`384A`) | O |
+| Slot check | None. Any other slot number leaves the address from before in use | O |
+| Op `38` | Uploads to address 0 of the chip last used. Must never be sent | O |
+| Chunk | 4096 bytes. The keyboard erases one 4 KB sector, writes it, then answers `01 5A 02` on interface 2 (`32EC`, `698A`) | O |
+| Start of an upload | Erases nothing by itself. The first chunk replaces the header | O |
+| Stalled upload | Given up after 2000 timer steps without data, 2 seconds as measured for other ops (`3BD6`). Chunks already written stay | O |
+| End of an upload | The keyboard switches to the slot just written | O |
+| Room | Slot 0 has 2,592,768 bytes up to slot 1: 633 chunks, exactly 40 frames. 128 frames in slot 1 end at `EFB000` | O |
+| Delays, slot 1 | Units of 2 ms. Values below 16 (32 ms) are played as 25 (50 ms) (`EF92`) | O |
+| Delays, slot 0 | The stored ones are not used. The frame time falls from 250 to 25 units, 500 to 50 ms, as a counter of recent activity rises (`0476`); that this is typing speed is an inference | I |
+| Reading pictures back | No command for it was found | I |
+| QK Config's own pictures | `led\qk100\0.gif`: 40 frames, 40 ms. `1.gif`: 94 frames, 20 ms, so it plays at 50 ms. Both 135 x 240 | O |
+| Slots in QK Config | Its data file lists two layers for the QK100, with those two pictures | O |
