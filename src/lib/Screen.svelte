@@ -1,7 +1,9 @@
 <script lang="ts">
+  import type { ComponentProps } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { animations, make } from "./animations";
   import { keptPicture, listPictures, openOriginal, openPicture, openPictures, savePicture, type Kept, type Library } from "./api";
+  import type Confirm from "./Confirm.svelte";
   import { CLOSEST, FASTEST, HEIGHT, SLOWEST, WIDTH, area, duration, first, frameOf, fromPixels, limits, load, pace, pack, shorten, toFile, toPixels, typingPace, type Loaded, type Shortening } from "./picture";
 
   interface Props {
@@ -14,7 +16,7 @@
     /** Null takes an earlier one away. */
     onproblem: (text: string | null) => void;
     /** Goes on with `onaction` if the user agrees. */
-    onask: (question: { title: string; lines: string[]; action: string; onaction: () => void }) => void;
+    onask: (question: Omit<ComponentProps<typeof Confirm>, "onclose">) => void;
   }
   let { visible, blocked, onsend, onproblem, onask }: Props = $props();
 
@@ -39,12 +41,12 @@
   let slot = $state(0);
   let choices = $state.raw<(Choice | null)[]>(limits.map(() => null));
   let kept = $state.raw<(Kept | null)[]>(limits.map(() => null));
+  /** The key in the library of what was last sent to each slot. */
+  let sources = $state.raw<(string | null)[]>(JSON.parse(localStorage.getItem("sources") ?? "null") ?? limits.map(() => null));
   let library = $state.raw<Library>({ saved: [], originals: [0, 1] });
   /** First frames, by key. */
   const thumbs = new SvelteMap<string, ImageBitmap | null>();
   let playing = $state(!matchMedia("(prefers-reduced-motion: reduce)").matches);
-  /** Whether to keep what a slot holds before it is replaced. */
-  let saveFirst = $state(true);
   /** A file is being opened, or a picture packed. */
   let working = $state(false);
   let canvas = $state<HTMLCanvasElement>();
@@ -89,6 +91,7 @@
     for (const { key, thumb } of items) drawing = drawing.then(async () => void (thumbs.has(key) || thumbs.set(key, await thumb())));
   });
 
+  const saveLabel = (n: number) => `First save what is in slot ${n + 1} to the library`;
   /** Slots 3 and 4 can be empty. Slots 1 and 2 always show a picture. */
   const canBeEmpty = (n: number) => n > 1;
   const isEmpty = (k: Kept | null) => k !== null && k.raw[1] === 0;
@@ -99,7 +102,12 @@
   limits.forEach((_, i) => refreshKept(i));
 
   let choice = $derived(choices[slot]);
+  /** What the library calls the file that was sent to the slot, if it is there. */
+  let source = $derived(items.find(({ key }) => key === sources[slot])?.name);
+  let note = $derived(source && `The library already has ${source}, which was sent to this slot.`);
   let last = $derived(kept[slot]);
+  /** Whether to keep what the slot holds before it is replaced. Starts anew for each slot. */
+  let saveFirst = $derived(last !== null && !source);
   let frames = $derived(choice ? shorten(choice.loaded.frames.length, limits[slot], choice.how) : []);
   let speed = $derived(choice ? (choice.speed ?? pace(choice.loaded.delays, frames, choice.how)) : 0);
   /** What the preview plays: the choice, or else the picture last sent. */
@@ -254,12 +262,13 @@
       title: `Clear slot ${target + 1}?`,
       lines: [
         canBeEmpty(target) ? "The keyboard will show the QK logo there." : "This slot cannot be empty, so it will hold a black picture.",
-        ...(canSave(old) ? ["The picture that is there now is saved to the library first."] : old ? [] : unknown(target)),
+        ...(old ? [] : unknown(target)),
       ],
+      option: canSave(old) ? { label: saveLabel(target), note, checked: !source } : undefined,
       action: "Clear",
-      onaction: async () => {
+      onaction: async (save) => {
         const raw = canBeEmpty(target) ? new Uint8Array([target, 0]) : pack(target, [SLOWEST], [new Uint8Array(2 * WIDTH * HEIGHT)]);
-        if (!(await saveCopy(target, old))) return;
+        if (save && !(await saveCopy(target, old))) return;
         const done = await onsend(raw, `Slot ${target + 1} is clear`);
         await refreshKept(target);
         if (done) choices = choices.with(target, null);
@@ -297,6 +306,11 @@
     if (current && saveFirst && !(await saveCopy(target, old))) return;
     const done = await onsend(raw, `The picture is in slot ${target + 1}`);
     await refreshKept(target);
+    // An incomplete picture can be sent again later, without a choice.
+    if (current && (done || !kept[target]?.whole)) {
+      sources = sources.with(target, current.key);
+      localStorage.setItem("sources", JSON.stringify(sources));
+    }
     // It may have been changed meanwhile.
     if (done && current && choices[target] === current) choices = choices.with(target, { ...current, sent: true });
   }
@@ -404,7 +418,8 @@
       </p>
     {/if}
     {#if choice && canSave(last)}
-      <label class="tick"><input type="checkbox" bind:checked={saveFirst} /> First save what is in slot {slot + 1} to the library</label>
+      <label class="tick"><input type="checkbox" bind:checked={saveFirst} /> {saveLabel(slot)}</label>
+      {#if note}<p class="hint">{note}</p>{/if}
     {/if}
     <div class="row">
       <button class="primary" disabled={!view || working || blocked !== null} title={blocked} onclick={send}>Send to keyboard</button>

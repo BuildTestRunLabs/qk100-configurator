@@ -222,7 +222,8 @@ test("slots 3 and 4 can be cleared, and their picture is saved first", async ({ 
   await button(page, "Clear slot").click();
   const dialog = page.getByRole("dialog", { name: "Clear slot 3?" });
   await expect(dialog).toContainText("The keyboard will show the QK logo there.");
-  await expect(dialog).toContainText("saved to the library first");
+  // The app does not know which file it came from.
+  await expect(dialog.getByRole("checkbox", { name: "First save what is in slot 3 to the library" })).toBeChecked();
   await page.keyboard.press("Escape");
   expect(await calls(page)).not.toContain("send_picture");
   await button(page, "Clear slot").click();
@@ -238,6 +239,46 @@ test("slots 3 and 4 can be cleared, and their picture is saved first", async ({ 
   await expect(page.getByRole("checkbox", { name: /First save/ })).toHaveCount(0);
   await send(page).click();
   await expect(page.getByText("The picture is in slot 3")).toBeVisible();
+});
+
+test("clearing saves no copy if the library has the file, also after a restart", async ({ page }) => {
+  await show(page);
+  await slot(page, "Slot 3").check();
+  await button(page, "Hopping key").click();
+  await deliver(page);
+  await expect(page.getByText("The picture is in slot 3")).toBeVisible();
+  const kept = await page.evaluate(() => (window as any).kept);
+  await show(page, kept);
+  await slot(page, "Slot 3").check();
+  await button(page, "Clear slot").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("checkbox", { name: /First save/ })).not.toBeChecked();
+  await expect(dialog).toContainText("The library already has Hopping key");
+  await dialog.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(page.getByText("Slot 3 is clear")).toBeVisible();
+  expect(await library(page)).toEqual([]);
+});
+
+test("the choice to save is off or on as the user leaves it", async ({ page }) => {
+  await show(page, { 2: { raw: white(2), whole: true } });
+  await slot(page, "Slot 3").check();
+  await button(page, "Clear slot").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("checkbox").uncheck();
+  await dialog.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(page.getByText("Slot 3 is clear")).toBeVisible();
+  expect(await library(page)).toEqual([]);
+});
+
+test("a box unticked for one slot is ticked again for the next", async ({ page }) => {
+  await show(page, { 1: { raw: white(1), whole: true }, 2: { raw: white(2), whole: true } });
+  for (const n of [2, 3]) {
+    await slot(page, `Slot ${n}`).check();
+    await button(page, "Falling keys").click();
+    const box = page.getByRole("checkbox", { name: `First save what is in slot ${n}` });
+    await expect(box).toBeChecked();
+    await box.uncheck();
+  }
 });
 
 test("clearing slot 1 leaves it black, and drops the choice", async ({ page }) => {
@@ -262,7 +303,11 @@ test("the picture in a slot is saved before it is replaced, and can be sent agai
   await deliver(page);
   await expect(page.getByText("The picture is in slot 2")).toBeVisible();
   await button(page, "Falling keys").click();
-  await expect(page.getByRole("checkbox", { name: "First save what is in slot 2 to the library" })).toBeChecked();
+  // Its file is in the library, so a copy is only made if asked for.
+  const box = page.getByRole("checkbox", { name: "First save what is in slot 2 to the library" });
+  await expect(box).not.toBeChecked();
+  await expect(page.getByText("The library already has Hopping key")).toBeVisible();
+  await box.check();
   await send(page).click();
   await expect.poll(() => page.evaluate(() => (window as any).pictures.length)).toBe(2);
   expect(await library(page)).toEqual(["From slot 2.png"]);

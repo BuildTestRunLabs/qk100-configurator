@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { untrack, type ComponentProps } from "svelte";
   import { fade } from "svelte/transition";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import {
@@ -93,7 +93,7 @@
   /** Changes a save did not finish. */
   let unfinished = $state.raw<KeyEdit[] | null>(null);
   let message = $state.raw<{ text: string; failed: boolean } | null>(null);
-  let question = $state.raw<{ title: string; lines: string[]; action: string; onaction: () => void } | null>(null);
+  let question = $state.raw<Omit<ComponentProps<typeof Confirm>, "onclose"> | null>(null);
 
   getLayout().then((k) => (keys = k));
   getFactory().then((f) => (factory = f));

@@ -56,7 +56,7 @@ Change what your keys do, set the light bar, put your own pictures on the small 
 - The preview plays as the keyboard will, with its speed and its colours.
 - Files you add stay in a library, next to the backups. Two animations come with the app. The two your keyboard came with are copied there if QK Config is installed.
 - Choose the part that shows: fill or fit, zoom, and drag. Set the speed, and shorten GIFs that are too long.
-- Before a picture is replaced, the app saves a copy of it, or warns you if it has none.
+- Before a picture is replaced, the app can save a copy of it. It suggests that unless your library already has the file, and warns you if it has no copy.
 - Clear a slot. Slots 3 and 4 then show the QK logo; slots 1 and 2 cannot be empty, so they show black.
 - Sending 40 frames takes about 2 minutes. You can stop it, and send the picture again if something interrupts it.
 
