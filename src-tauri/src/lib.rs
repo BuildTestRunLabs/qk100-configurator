@@ -14,7 +14,7 @@ mod tray;
 pub mod worker;
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Sender, channel};
 
@@ -54,6 +54,8 @@ struct AppState {
 struct Shared {
     state: Mutex<AppState>,
     requests: Sender<Request>,
+    /// Ends an upload.
+    stop: Arc<AtomicBool>,
     preferences: Mutex<Preferences>,
     /// The page listens to the tray. Cleared by Exit until the page answers.
     page_alive: AtomicBool,
@@ -93,6 +95,33 @@ fn apply_keys(shared: State<Shared>, edits: Vec<KeyEdit>) -> Result<(), String> 
 #[tauri::command(async)]
 fn set_clock(shared: State<Shared>) -> Result<(), String> {
     ask(&shared, |reply| Request::SetClock { reply })
+}
+
+/// Returns once the picture is on the keyboard, or with the reason it is not.
+/// The body is the raw picture, as for `screen::Picture::parse`.
+#[tauri::command(async)]
+fn send_picture(shared: State<Shared>, request: tauri::ipc::Request) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(raw) = request.body() else {
+        return Err("The picture could not be handed over.".into());
+    };
+    shared.stop.store(false, Relaxed);
+    ask(&shared, |reply| Request::Upload { raw: raw.clone(), reply })
+}
+
+#[tauri::command]
+fn stop_picture(shared: State<Shared>) {
+    shared.stop.store(true, Relaxed);
+}
+
+/// The picture last sent to a slot: one byte 1 if all of it arrived, else 0, then the raw picture.
+/// Empty if there is none.
+#[tauri::command(async)]
+fn kept_picture(shared: State<Shared>, slot: u8) -> tauri::ipc::Response {
+    let kept = screen::kept(&shared.dir, slot);
+    tauri::ipc::Response::new(kept.map_or(Vec::new(), |(mut raw, whole)| {
+        raw.insert(0, whole.into());
+        raw
+    }))
 }
 
 /// Sends a request to the worker and waits for its answer.
@@ -263,6 +292,9 @@ pub fn run() {
             refresh,
             apply_keys,
             set_clock,
+            send_picture,
+            stop_picture,
+            kept_picture,
             get_factory,
             list_backups,
             load_backup,
@@ -292,19 +324,21 @@ pub fn run() {
             let (sender, requests) = channel();
             let dir = app.path().app_data_dir()?;
             let preferences = preferences::load(&dir);
+            let worker = Worker::new(ThisPc, dir.clone(), preferences.clone());
             app.manage(Shared {
+                stop: worker.stop.clone(),
                 state: Mutex::new(AppState { connection: Connection::Disconnected, snapshot: None }),
                 requests: sender,
-                preferences: Mutex::new(preferences.clone()),
+                preferences: Mutex::new(preferences),
                 page_alive: AtomicBool::new(false),
                 notice: Mutex::new(None),
                 let_go: AtomicBool::new(false),
                 tray: AtomicBool::new(false),
-                dir: dir.clone(),
+                dir,
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                Worker::new(ThisPc, dir, preferences).run(requests, |w| {
+                worker.run(requests, |w| {
                     let state = AppState {
                         connection: w.connection().clone(),
                         snapshot: w.snapshot().cloned(),

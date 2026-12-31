@@ -1,4 +1,7 @@
-//! Pictures for the keyboard's screen: checking and packing them.
+//! Pictures for the keyboard's screen: checking, packing, and the copies kept on this PC.
+
+use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 /// One frame: 135 x 240 pixels of two bytes.
 pub const FRAME: usize = 64_800;
@@ -41,6 +44,39 @@ impl Picture {
     }
 }
 
+fn file(dir: &Path, slot: u8, extension: &str) -> PathBuf {
+    dir.join(format!("screen-{slot}.{extension}"))
+}
+
+/// Saves a picture before it is sent. `raw` is as for `Picture::parse`.
+pub fn keep(dir: &Path, raw: &[u8]) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    fs::write(file(dir, raw[0], "part"), raw)
+}
+
+/// Notes that the picture saved last is whole on the keyboard.
+pub fn sent(dir: &Path, slot: u8) -> io::Result<()> {
+    fs::rename(file(dir, slot, "part"), file(dir, slot, "bin"))
+}
+
+/// Forgets a saved picture that never reached the keyboard.
+pub fn forget(dir: &Path, slot: u8) {
+    let _ = fs::remove_file(file(dir, slot, "part"));
+}
+
+/// Whether the keyboard may hold only part of a picture.
+pub fn incomplete(dir: &Path, slot: u8) -> bool {
+    file(dir, slot, "part").exists()
+}
+
+/// The picture last sent from this PC, and whether all of it arrived.
+pub fn kept(dir: &Path, slot: u8) -> Option<(Vec<u8>, bool)> {
+    [("part", false), ("bin", true)].into_iter().find_map(|(extension, whole)| {
+        let raw = fs::read(file(dir, slot, extension)).ok()?;
+        (Picture::parse(&raw)?.slot == slot).then_some((raw, whole))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,6 +104,27 @@ mod tests {
             raw[2] = delay;
             assert_eq!(Picture::parse(&raw).is_some(), valid, "{delay}");
         }
+    }
+
+    #[test]
+    fn a_kept_picture_counts_as_whole_only_once_sent() {
+        let dir = std::env::temp_dir().join(format!("qk100-screen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (old, new) = (picture(1, 1), picture(1, 2));
+        assert_eq!(kept(&dir, 1), None);
+        keep(&dir, &old).unwrap();
+        assert_eq!(kept(&dir, 1), Some((old.clone(), false)));
+        sent(&dir, 1).unwrap();
+        assert_eq!(kept(&dir, 1), Some((old.clone(), true)));
+        assert_eq!(kept(&dir, 0), None);
+        // An interrupted picture goes before the older whole one.
+        keep(&dir, &new).unwrap();
+        assert_eq!(kept(&dir, 1), Some((new, false)));
+        forget(&dir, 1);
+        assert_eq!(kept(&dir, 1), Some((old, true)));
+        std::fs::write(dir.join("screen-1.bin"), "damaged").unwrap();
+        assert_eq!(kept(&dir, 1), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

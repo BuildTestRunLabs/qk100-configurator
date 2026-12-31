@@ -2,11 +2,13 @@
 
 use std::error::Error;
 use std::path::Path;
+use std::time::Instant;
 
 use qk100_configurator_lib::apply::{KeyEdit, LIGHTING, SETTINGS, apply};
 use qk100_configurator_lib::backup;
-use qk100_configurator_lib::device::{read_layer, read_section, set_clock, write_layer};
+use qk100_configurator_lib::device::{read_layer, read_section, set_clock, upload, write_layer};
 use qk100_configurator_lib::protocol::{DeviceInfo, Section, parse_device_info};
+use qk100_configurator_lib::screen::{FRAME, Picture};
 use qk100_configurator_lib::transport::{HidTransport, claim, pc_clock, vendor_app_running};
 
 const EXPECTED: DeviceInfo = DeviceInfo { vid: 0x05AC, pid: 0x024F, revision: 0x0127 };
@@ -47,8 +49,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("accepted");
             Ok(())
         }
+        ["picture", number @ ("1" | "2"), kind @ ("corners" | "moving"), ref yes @ ..] => picture(number == "2", kind == "moving", yes == ["--yes"]),
         ["restore", file, "--yes"] => restore(Path::new(file)),
-        _ => Err("usage: probe read | backup | set <layer> <position> <hex code> --yes | light <effect> <rrggbb> <type> <brightness> <speed> --yes | setting <position> <value> --yes | clock --yes | restore <file> --yes".into()),
+        _ => Err("usage: probe read | backup | set <layer> <position> <hex code> --yes | light <effect> <rrggbb> <type> <brightness> <speed> --yes | setting <position> <value> --yes | clock --yes | picture <1|2> <corners|moving> --yes | restore <file> --yes".into()),
     }
 }
 
@@ -115,6 +118,49 @@ fn set(layer: &str, position: &str, code: &str, confirmed: bool) -> Result<(), B
     write_layer(&mut t, layer, &new.0).map_err(|e| format!("write failed: {e:?}"))?;
     println!("verified");
     Ok(())
+}
+
+/// Sends a test picture. The one it replaces cannot be read back first.
+fn picture(second: bool, moving: bool, confirmed: bool) -> Result<(), Box<dyn Error>> {
+    const WIDTH: usize = 135;
+    const HEIGHT: usize = 240;
+    let count = if !moving { 1 } else if second { 128 } else { 40 };
+    let mut frames = Vec::with_capacity(count * FRAME);
+    for frame in 0..count {
+        for i in 0..WIDTH * HEIGHT {
+            let (x, y) = (i % WIDTH, i / WIDTH);
+            let bar = frame * HEIGHT / count;
+            let colour: u16 = match (x < 40, x >= WIDTH - 40, y < 40, y >= HEIGHT - 40) {
+                _ if moving => if (bar..bar + 10).contains(&y) { 0xFFFF } else { 0 },
+                (true, _, true, _) => 0xF800,
+                (_, true, true, _) => 0x07E0,
+                (true, _, _, true) => 0x001F,
+                (_, true, _, true) => 0xFFFF,
+                _ => 0,
+            };
+            frames.extend(colour.to_le_bytes());
+        }
+    }
+    let picture = Picture { slot: second.into(), delays: vec![20; count], frames };
+    println!("slot {}, {count} frames, {} chunks", picture.slot, picture.chunks().len());
+    if !confirmed {
+        return Err("nothing sent. Add --yes to replace the picture.".into());
+    }
+    let mut t = open()?;
+    let (start, mut last, mut slowest) = (Instant::now(), Instant::now(), 0);
+    let result = upload(&mut t, &picture, &vendor_app_running, &mut |done, total| {
+        if done == 0 {
+            println!("started");
+        } else {
+            slowest = slowest.max(last.elapsed().as_millis());
+        }
+        if done == total || done % 200 == 0 {
+            println!("{done} of {total}");
+        }
+        last = Instant::now();
+    });
+    println!("{} ms in all, slowest chunk {slowest} ms", start.elapsed().as_millis());
+    result.map_err(|e| format!("picture failed: {e:?}").into())
 }
 
 /// Changes lighting or settings the way the app does: backup, write, read back.

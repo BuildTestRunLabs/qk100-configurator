@@ -10,17 +10,20 @@ use serde::Serialize;
 
 use crate::apply::{ApplyError, BACKUPS, KeyEdit, LIGHTING, SETTINGS, apply, forget_unfinished, in_effect, unfinished};
 use crate::backup::{prune, read_keys};
-use crate::device::{read_section, set_clock};
+use crate::device::{UploadError, read_section, set_clock, upload};
 use crate::keymap::Layer;
 use crate::lights::written;
 use crate::preferences::Preferences;
 use crate::protocol::{self, Payload, Section};
-use crate::screen::CHUNK;
+use crate::screen::{self, CHUNK, Picture};
 use crate::transport::{LinkError, Transport};
 
 /// Time between two clock syncs, and after a failed one.
 const SYNC: Duration = Duration::from_secs(3600);
 const SYNC_RETRY: Duration = Duration::from_secs(300);
+
+/// Least time between two progress reports of an upload.
+const REPORT: Duration = Duration::from_millis(100);
 
 /// The firmware revision this app was checked against. Others are view-only.
 pub const SUPPORTED_REVISION: u16 = 0x0127;
@@ -35,6 +38,8 @@ pub enum Connection {
     Ready,
     /// Saving layers, lighting and settings: finished and in total.
     Applying { done: usize, total: usize },
+    /// Sending a picture: chunks stored and in total.
+    Uploading { done: usize, total: usize },
     Failed { message: String },
 }
 
@@ -42,6 +47,8 @@ pub enum Request {
     Refresh,
     Dismiss,
     Apply { edits: Vec<KeyEdit>, reply: Sender<Result<(), String>> },
+    /// `raw` is as for `Picture::parse`.
+    Upload { raw: Vec<u8>, reply: Sender<Result<(), String>> },
     SetClock { reply: Sender<Result<(), String>> },
     Preferences { preferences: Preferences, reply: Sender<Result<(), String>> },
 }
@@ -85,6 +92,8 @@ pub struct Worker<H: Host> {
     clock_due: Option<Instant>,
     /// When to try a failed read again, which a kept clock needs.
     reread_due: Option<Instant>,
+    /// Set from outside to end an upload.
+    pub stop: Arc<AtomicBool>,
 }
 
 /// The keyboard link during a read. Ends the read when QK Config opens or the cable is pulled.
@@ -130,7 +139,7 @@ impl<H: Host> Transport for Watched<'_, H> {
 
 impl<H: Host> Worker<H> {
     pub fn new(host: H, dir: PathBuf, preferences: Preferences) -> Self {
-        Worker { host: Arc::new(host), dir, connection: Connection::Disconnected, snapshot: None, reread: false, late: false, preferences, clock_due: None, reread_due: None }
+        Worker { host: Arc::new(host), dir, connection: Connection::Disconnected, snapshot: None, reread: false, late: false, preferences, clock_due: None, reread_due: None, stop: Arc::default() }
     }
 
     pub fn connection(&self) -> &Connection {
@@ -274,6 +283,50 @@ impl<H: Host> Worker<H> {
         result
     }
 
+    /// Replaces a picture on the keyboard. A copy is kept, so that it can be sent again.
+    pub fn upload(&mut self, raw: &[u8], changed: &mut dyn FnMut(&Self)) -> Result<(), String> {
+        let picture = Picture::parse(raw).ok_or("This picture does not fit on the keyboard.")?;
+        self.writable()?;
+        let host = self.host.clone();
+        let mut link = host.open().map_err(|_| "The keyboard cannot be opened. Close other keyboard software, then try again.")?;
+        let was_incomplete = screen::incomplete(&self.dir, picture.slot);
+        screen::keep(&self.dir, raw).map_err(|e| format!("Could not save a copy of the picture, so nothing was sent: {e}"))?;
+        let stop = self.stop.clone();
+        let mut told: Option<Instant> = None;
+        let result = upload(link.as_mut(), &picture, &|| stop.load(Relaxed) || host.vendor_app_running(), &mut |done, total| {
+            if done == 0 || done == total || told.is_none_or(|t| t.elapsed() >= REPORT) {
+                told = Some(Instant::now());
+                self.connection = Connection::Uploading { done, total };
+                changed(self);
+            }
+        });
+        self.connection = Connection::Ready;
+        changed(self);
+        match result {
+            Ok(()) => {
+                // The picture is on the keyboard. At worst it is offered again.
+                let _ = screen::sent(&self.dir, picture.slot);
+                return Ok(());
+            }
+            Err(UploadError::NotStarted(_)) if !was_incomplete => screen::forget(&self.dir, picture.slot),
+            Err(_) => {}
+        }
+        Err(match result.unwrap_err() {
+            UploadError::NotStarted(_) if host.vendor_app_running() => "Close QK Config, then send the picture again. Nothing was changed.",
+            _ if host.vendor_app_running() => {
+                "QK Config was opened. The picture on the keyboard is incomplete. Close QK Config, then send it again."
+            }
+            UploadError::NotStarted(LinkError::Disconnected) => "The keyboard was unplugged. Nothing was changed.",
+            UploadError::NotStarted(_) => "The keyboard did not accept the picture. Nothing was changed. Try again.",
+            UploadError::Stopped => "Stopped. The picture on the keyboard is incomplete until you send one again.",
+            UploadError::Incomplete(LinkError::Disconnected) => {
+                "The keyboard was unplugged. The picture on it is incomplete. Plug it in, then send it again."
+            }
+            UploadError::Incomplete(_) => "The keyboard stopped answering. The picture on it is incomplete. Send it again.",
+        }
+        .into())
+    }
+
     /// Deletes the backups beyond the number the user wants.
     fn prune(&self) {
         // Until a save is finished, any backup may be needed.
@@ -343,6 +396,9 @@ impl<H: Host> Worker<H> {
                 Ok(Request::Apply { edits, reply }) => {
                     // The window may have gone; the save is done either way.
                     let _ = reply.send(self.apply(&edits, &mut changed));
+                }
+                Ok(Request::Upload { raw, reply }) => {
+                    let _ = reply.send(self.upload(&raw, &mut changed));
                 }
                 Ok(Request::SetClock { reply }) => {
                     let _ = reply.send(self.set_clock());
@@ -840,6 +896,110 @@ mod tests {
         w.sync_clock(after(13));
         assert_eq!(settle(&mut w), Connection::Ready);
         assert_eq!(synced(&host, &mut w, after(13)), 1);
+    }
+
+    /// 32 chunks for the second slot.
+    fn picture() -> Vec<u8> {
+        let mut raw = vec![1, 2, 20, 20];
+        raw.resize(4 + 2 * crate::screen::FRAME, 7);
+        raw
+    }
+
+    fn send(w: &mut Worker<FakeHost>) -> (Result<(), String>, Vec<Connection>) {
+        let mut told = Vec::new();
+        let result = w.upload(&picture(), &mut |w| told.push(w.connection().clone()));
+        (result, told)
+    }
+
+    #[test]
+    fn an_upload_reports_progress_and_ends_ready() {
+        let (_, mut w) = plugged_in();
+        settle(&mut w);
+        let (result, told) = send(&mut w);
+        assert_eq!(result, Ok(()));
+        assert_eq!(told.first(), Some(&Connection::Uploading { done: 0, total: 32 }));
+        assert_eq!(told[told.len() - 2..], [Connection::Uploading { done: 32, total: 32 }, Connection::Ready]);
+        assert_eq!(screen::kept(&w.dir, 1), Some((picture(), true)));
+        std::fs::remove_dir_all(&w.dir).unwrap();
+    }
+
+    #[test]
+    fn an_interrupted_picture_can_be_sent_again() {
+        let (host, mut w) = plugged_in();
+        settle(&mut w);
+        host.0.lock().unwrap().fault_after = Some(5);
+        assert_eq!(send(&mut w).0.unwrap_err(), "The keyboard was unplugged. The picture on it is incomplete. Plug it in, then send it again.");
+        assert_eq!(screen::kept(&w.dir, 1), Some((picture(), false)));
+        // Nothing more is damaged if the next try does not even start.
+        host.0.lock().unwrap().fault_after = Some(0);
+        assert!(send(&mut w).0.is_err());
+        assert_eq!(screen::kept(&w.dir, 1), Some((picture(), false)));
+        host.0.lock().unwrap().fault_after = None;
+        assert_eq!(send(&mut w).0, Ok(()));
+        assert_eq!(screen::kept(&w.dir, 1), Some((picture(), true)));
+        std::fs::remove_dir_all(&w.dir).unwrap();
+    }
+
+    #[test]
+    fn a_picture_that_did_not_start_is_not_called_incomplete() {
+        let (host, mut w) = plugged_in();
+        settle(&mut w);
+        host.0.lock().unwrap().refuse = true;
+        assert_eq!(send(&mut w).0.unwrap_err(), "The keyboard did not accept the picture. Nothing was changed. Try again.");
+        assert_eq!(screen::kept(&w.dir, 1), None);
+        std::fs::remove_dir_all(&w.dir).unwrap();
+    }
+
+    #[test]
+    fn stopping_says_the_picture_is_incomplete() {
+        let (host, mut w) = plugged_in();
+        settle(&mut w);
+        host.0.lock().unwrap().stop_after_chunks = Some(3);
+        host.0.lock().unwrap().stop = w.stop.clone();
+        assert_eq!(send(&mut w).0.unwrap_err(), "Stopped. The picture on the keyboard is incomplete until you send one again.");
+        assert_eq!((host.0.lock().unwrap().chunks, w.connection()), (3, &Connection::Ready));
+        assert_eq!(screen::kept(&w.dir, 1), Some((picture(), false)));
+        std::fs::remove_dir_all(&w.dir).unwrap();
+    }
+
+    #[test]
+    fn qk_config_ends_an_upload_between_chunks() {
+        let (host, mut w) = plugged_in();
+        settle(&mut w);
+        host.0.lock().unwrap().vendor_app_after_chunks = Some(3);
+        assert_eq!(send(&mut w).0.unwrap_err(), "QK Config was opened. The picture on the keyboard is incomplete. Close QK Config, then send it again.");
+        assert_eq!(host.0.lock().unwrap().chunks, 3);
+        std::fs::remove_dir_all(&w.dir).unwrap();
+    }
+
+    #[test]
+    fn other_firmware_gets_no_picture() {
+        let (host, mut w) = plugged_in();
+        host.0.lock().unwrap().revision = Some(0x0126);
+        settle(&mut w);
+        host.0.lock().unwrap().ops.clear();
+        assert!(send(&mut w).0.unwrap_err().contains("not supported"));
+        assert!(host.0.lock().unwrap().ops.is_empty());
+        assert!(!w.dir.exists());
+    }
+
+    #[test]
+    fn a_picture_that_does_not_fit_is_refused() {
+        let (host, mut w) = plugged_in();
+        settle(&mut w);
+        assert!(w.upload(&[2, 1, 20], &mut |_| ()).unwrap_err().contains("does not fit"));
+        assert_eq!(host.0.lock().unwrap().chunks, 0);
+    }
+
+    #[test]
+    fn the_clock_waits_for_an_upload() {
+        let (host, mut w) = plugged_in();
+        settle(&mut w);
+        host.0.lock().unwrap().ops.clear();
+        send(&mut w).0.unwrap();
+        assert_eq!(host.0.lock().unwrap().ops, [0x18, 0x72, 0x02]);
+        assert_eq!(synced(&host, &mut w, Instant::now()), 1);
+        std::fs::remove_dir_all(&w.dir).unwrap();
     }
 
     /// A keyboard, a limit of two, and three old backups.
