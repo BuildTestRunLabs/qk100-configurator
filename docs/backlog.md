@@ -9,5 +9,5 @@ Wanted, not built yet. Remove an item when it ships.
 
 ## Larger features
 
-- Screen pictures and animations
+- Screen: change the order of frames, delete single frames, and set a time for each
 - Macros

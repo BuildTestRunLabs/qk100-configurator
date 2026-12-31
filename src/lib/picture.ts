@@ -118,6 +118,14 @@ export function pace(delays: number[], kept: number[], how: Shortening): number 
   return Math.min(SLOWEST, Math.max(FASTEST, 2 * Math.round(time / 2)));
 }
 
+/** How long sending takes, in words. The keyboard needs about 156 ms for each 4096 bytes. */
+export function duration(frames: number): string {
+  const seconds = Math.ceil((256 + frames * 2 * WIDTH * HEIGHT) / 4096) * 0.156;
+  if (seconds < 10) return "a few seconds";
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  return minutes === 1 ? "about 1 minute" : `about ${minutes} minutes`;
+}
+
 /** Where a picture goes on the screen. `position` is 0 to 1 along the side with room or with too much. */
 export function area(width: number, height: number, how: "fit" | "fill", position: number) {
   const scale = Math[how === "fit" ? "min" : "max"](WIDTH / width, HEIGHT / height);

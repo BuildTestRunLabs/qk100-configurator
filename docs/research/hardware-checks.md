@@ -119,3 +119,12 @@ Done by the user in the release build, who reported "all good and working". The 
 | Second PC | The app installs and works there, and the settings stayed on the keyboard (reported by the user on 2026-12-31) |
 | Clock | First try reported a refusal although the time was set. After the fix (wait while byte 3 is `00`) accepted 3 of 3; the user confirmed time, date and weekday, and that the screen stayed on its page |
 | Not reported one by one | Speed 1 and 5, brightness 5, effect after a replug, Fn+V on Scan, Num Lock side of the bar |
+
+## Screen pictures, 2026-12-31
+
+| Check | Result |
+|---|---|
+| First upload, Picture 1, 40 frames (633 chunks) | Sent by the user from the app. Every chunk was answered. 99 s from start to end, about 156 ms a chunk |
+| Direction and colours | Correct (reported by the user) |
+| Speed of Picture 1 | Rises while typing (reported by the user), as read from the firmware |
+| Not checked yet | Picture 2, 128 frames, Stop, pulling the cable, keys and settings afterwards, whether setting the clock leaves the picture |

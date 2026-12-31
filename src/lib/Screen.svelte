@@ -1,7 +1,7 @@
 <script lang="ts">
   import { animations, make } from "./animations";
   import { keptPicture, type Kept } from "./api";
-  import { FASTEST, HEIGHT, SLOWEST, WIDTH, area, fromPixels, limits, load, pace, pack, shorten, toPixels, type Loaded, type Shortening } from "./picture";
+  import { FASTEST, HEIGHT, SLOWEST, WIDTH, area, duration, fromPixels, limits, load, pace, pack, shorten, toPixels, type Loaded, type Shortening } from "./picture";
 
   interface Props {
     /** Whether the page is the one on show. */
@@ -225,6 +225,7 @@
     <p class="hint">
       This replaces Picture {slot + 1} on the keyboard at once, without Apply. The app cannot read the old one back, so keep its file.
       Picture {slot + 1} holds {limits[slot]} frames.
+      {#if view}Sending takes {duration(view.count)}.{/if}
     </p>
   </div>
 </div>

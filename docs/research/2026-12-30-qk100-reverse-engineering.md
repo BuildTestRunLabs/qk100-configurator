@@ -158,7 +158,7 @@ The keyboard as read: effect 4, colour `FF0000`, one colour, brightness 1, speed
 
 ## Screen pictures in detail
 
-Added 2026-12-31, from the firmware and QK Config's upload routine (`43A2F6`). Nothing here has been sent to a keyboard yet.
+Added 2026-12-31, from the firmware and QK Config's upload routine (`43A2F6`). `hardware-checks.md` has what a real keyboard confirmed.
 
 | Item | Finding | Tag |
 |---|---|---|

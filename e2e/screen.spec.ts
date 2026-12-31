@@ -57,6 +57,7 @@ test("an animation that comes with the app can be sent without a file", async ({
   await show(page);
   await button(page, "Falling keys").click();
   await expect(page.getByText("Falling keys, 40 frames")).toBeVisible();
+  await expect(page.getByText("Sending takes about 2 minutes.")).toBeVisible();
   await send(page).click();
   await expect.poll(() => sent(page)).toMatchObject({ slot: 0, frames: 40, delay: 25 });
   await slot(page, "Picture 2").check();

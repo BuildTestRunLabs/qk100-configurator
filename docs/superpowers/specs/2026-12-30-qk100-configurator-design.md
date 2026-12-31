@@ -121,8 +121,8 @@ A UI test must cover each rule, including pressing Esc on every pop-up while the
 
 ### Screen
 
-- 135 x 240 portrait LCD. Import GIF, PNG or JPEG, then crop, fit, reorder, delete frames, and set delays.
-- Limit of 128 frames, or 40 in slot 0. A longer GIF asks whether to trim the end or drop frames evenly.
+- 135 x 240 portrait LCD. Import GIF, PNG or JPEG, then fill or fit, move, and set one speed. Reordering and deleting frames, and a delay for each, may follow.
+- Limit of 40 frames in Picture 1 and 128 in Picture 2. A longer GIF asks whether to trim the end or drop frames evenly.
 - Two original animations come with the app, drawn by code and under its MIT license.
 - Upload has its own button and progress bar, separate from Apply, because it takes longer.
 - Drawing tools and text overlays from QK Config are left out of version 1.
@@ -216,9 +216,9 @@ As read, its hourly clock sync overwrites the chosen sleep and response values. 
 ### 5.6 LCD animation
 
 - Header of 256 bytes, filled with `FF`: byte 0 = frame count, byte 1 onward = one delay per frame in units of 2 ms. Clamp to 32 to 500 ms: the firmware plays anything shorter at 50 ms. Slot 0 ignores the delays and follows typing speed.
-- Then each frame as 135 x 240 RGB565, 64,800 bytes. Low byte first (A). Orientation is unknown (C); test with a four-colour corner pattern.
-- Op `72`: byte 2 = slot, bytes 8 and 9 = chunk count, little-endian. Slots are 0 to 3 (A). Slot 0 appears to hold only 40 frames (B), so the limit is per slot, not 128 everywhere.
-- Send 4096-byte chunks on interface 2, padded with `FF`, waiting up to 300 ms for an input report after each. Then wait 80 ms and commit.
+- Then each frame as 135 x 240 RGB565, 64,800 bytes. Low byte first (A). Rows from top to bottom, each from left to right, as the first upload showed.
+- Op `72`: byte 2 = slot, bytes 8 and 9 = chunk count, little-endian. The app uses slots 0 and 1, called Picture 1 and Picture 2. They hold 40 and 128 frames.
+- Send 4096-byte chunks on interface 2, padded with `FF`, and wait for the answer `01 5A 02` after each, up to 1500 ms. One takes about 156 ms. After a lost answer, start again from the first chunk. Then wait 80 ms and commit.
 - A full 128-frame animation is 2,026 chunks. An interrupted upload may leave a corrupt animation, so the app keeps the frames and offers to send them again.
 
 ### 5.7 Key positions and codes

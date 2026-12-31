@@ -10,6 +10,7 @@ Packet building and parsing. No I/O.
 | `Section`, `Section::packets` | Readable storage areas and their size in packets |
 | `read_request`, `write_request`, `clock_request` | Command packets with parameters |
 | `clock` | The data packet that sets the clock |
+| `picture_request` | Announces a picture for a slot |
 | `begin`, `commit`, `finish` | Session control packets |
 | `is_ack`, `is_pending`, `checksum` | Whether a reply accepts the command; the sum a commit reply carries |
 | `parse_device_info` | USB IDs and revision from op `05` |
@@ -39,14 +40,14 @@ Finding, opening and talking to a real keyboard.
 | `Transport`, `LinkError` | What a keyboard link must do, and how it fails |
 | `pick_command_interface` | Accepts only a complete QK100 |
 | `keyboard_present` | Whether one is plugged in; sends nothing |
-| `HidTransport` | The real USB link |
+| `HidTransport` | The real USB link; opens the screen interface for the first picture |
 | `vendor_app_running` | Whether QK Config is open |
 | `pc_clock` | Clock packet for the PC's local time |
 
 `claim` in `transport.rs` is a named Windows mutex held by the app or `probe`, so only one of them uses the keyboard. `show_running_copy` in `lib.rs` handles a second start.
 
 ## src-tauri/examples/probe.rs
-Hardware checks from the command line: `read`, `backup`, `set` (needs a matching backup and `--yes`), `light`, `setting` and `clock` (need `--yes`; the first two save through `apply`), `restore` (key layers only, saves a backup first, needs `--yes`). `open` stops on any other model or firmware.
+Hardware checks from the command line: `read`, `backup`, `set` (needs a matching backup and `--yes`), `light`, `setting`, `picture` and `clock` (need `--yes`; the first two save through `apply`), `restore` (key layers only, saves a backup first, needs `--yes`). `open` stops on any other model or firmware.
 
 ## src-tauri/src/sim.rs
 Test-only. `SimTransport` is an in-memory QK100; `Fault` makes it reject commands or unplug.
@@ -59,9 +60,16 @@ Transactions with the keyboard.
 | `command` | Send one command and check the reply |
 | `write_section`, `write_layer`, `WriteError` | Replace one section and read it back; the error says whether anything was erased |
 | `set_clock` | Set the keyboard's clock |
+| `upload`, `upload_once`, `UploadError` | Replace a picture; a lost answer starts again from the first chunk |
 | `write_once`, `start_write`, `send_data` | The safe-to-repeat and the erasing halves of a write |
 | `read_once` | One read with its checksum result |
 | `read_section`, `read_layer` | Read a storage area; retries the whole read after 2.2 s of silence |
+
+## src-tauri/src/screen.rs
+| Symbol | Purpose |
+|--------|---------|
+| `Picture::parse`, `Picture::chunks` | Check a picture against its slot; the bytes the keyboard stores |
+| `keep`, `sent`, `forget`, `incomplete`, `kept` | The copy on this PC: `.part` until all of it arrived, then `.bin` |
 
 ## src-tauri/src/backup.rs
 | Symbol | Purpose |
@@ -93,6 +101,7 @@ The only owner of the keyboard. Runs on its own thread.
 | `Worker::tick` | One poll: vendor app, presence, then read |
 | `Worker::apply` | Save edits, report progress, update the snapshot |
 | `Worker::set_clock`, `writable` | Set the clock; the checks before any change |
+| `Worker::upload`, `Worker::stop` | Send a picture and report progress; the flag that ends it |
 | `Worker::prune` | Applies the backup limit after a good save or a new limit; not while a save is unfinished |
 | `Worker::sync_clock` | Sets the clock on connecting and hourly, if wanted; tries a failed sync or read again after 5 minutes |
 | `Request`, `Worker::run` | Poll loop that serves read and save requests |
@@ -148,6 +157,19 @@ Tauri setup, the commands, the `state` event, minimising to the tray, and stayin
 
 ## src/lib/LightBar.svelte, Settings.svelte
 The two pages. They show draft bytes and report edits; the clock row and "Send again" act at once.
+
+## src/lib/Screen.svelte
+The Screen page: one choice per picture, the moving preview, and `packed`, which makes the bytes to send. It stays loaded once opened.
+
+## src/lib/picture.ts
+| Symbol | Purpose |
+|--------|---------|
+| `sizeOf`, `load` | Type and size before decoding; a file as frames |
+| `shorten`, `pace`, `duration`, `area` | Frames to keep, their speed, time to send, place on the screen |
+| `toPixels`, `fromPixels`, `pack` | RGB565 and back; what `send_picture` takes |
+
+## src/lib/animations.ts
+`animations`, the two that come with the app, drawn by code; `make` turns one into frames.
 
 ## src/lib/AppOptions.svelte
 Tray and start-with-Windows choices on the Settings page; they work without a keyboard.

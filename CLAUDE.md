@@ -74,12 +74,13 @@ cargo run --manifest-path src-tauri/Cargo.toml --example probe -- backup  # save
 - `src-tauri/src/lights.rs`: safe and starting values for lighting and settings
 - `src-tauri/src/transport.rs`, `sim.rs`: real and simulated keyboard links
 - `src-tauri/src/device.rs`: transactions
+- `src-tauri/src/screen.rs`: pictures for the screen, and the copies kept on the PC
 - `src-tauri/src/backup.rs`: saved copies of the keyboard
 - `src-tauri/src/apply.rs`: saving key edits
 - `src-tauri/src/worker.rs`: the one thread that owns the keyboard
 - `src-tauri/src/tray.rs`, `autostart.rs`, `preferences.rs`: tray icon, start with Windows, choices about the app
 - `src-tauri/src/lib.rs`: Tauri entry point and commands
-- `src/App.svelte`: UI
+- `src/App.svelte`: UI; `src/lib/picture.ts`, `animations.ts`: picture files and built-in animations to screen pixels
 
 ## Documentation Maintenance
 

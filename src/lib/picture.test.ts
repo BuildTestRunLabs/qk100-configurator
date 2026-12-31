@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { area, fromPixels, pack, pace, shorten, sizeOf, toPixels } from "./picture";
+import { area, duration, fromPixels, pack, pace, shorten, sizeOf, toPixels } from "./picture";
 
 test("a long picture loses its end, or frames all along", () => {
   expect(shorten(5, 3, "end")).toEqual([0, 1, 2]);
@@ -30,6 +30,12 @@ test("skipping frames keeps the length in time, cutting the end keeps the pace",
   expect(pace(delays, shorten(80, 40, "end"), "end")).toBe(50);
   expect(pace([10, 10], [0, 1], "end")).toBe(32);
   expect(pace([9000], [0], "end")).toBe(500);
+});
+
+test("sending takes as long as measured on a real keyboard", () => {
+  // 40 frames took 99 seconds.
+  expect([1, 40, 128].map(duration)).toEqual(["a few seconds", "about 2 minutes", "about 5 minutes"]);
+  expect(duration(20)).toBe("about 1 minute");
 });
 
 test("the size is read from the start of the file, before decoding", () => {

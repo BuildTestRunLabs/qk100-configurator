@@ -2,7 +2,7 @@
 
 **A clean, fast Windows app for setting up the QK100 tri-mode keyboard.**
 
-Change what your keys do, set the light bar, and set the keyboard's clock and sleep time. It is a free replacement for QK Config, for people who own a QK100 and want an app that is sharp, quick and hard to break things with.
+Change what your keys do, set the light bar, put your own pictures on the small screen, and set the keyboard's clock and sleep time. It is a free replacement for QK Config, for people who own a QK100 and want an app that is sharp, quick and hard to break things with.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/keys-dark.png">
@@ -51,6 +51,22 @@ Change what your keys do, set the light bar, and set the keyboard's clock and sl
   <img alt="The Light bar page with the Wave effect in purple" src="docs/images/light-bar-light.png">
 </picture>
 
+### Screen
+- Put your own GIF, PNG or JPEG on the keyboard's screen, and see it move in the app first.
+- Two animations come with the app, so you can start without a file.
+- Fill the screen or fit the whole picture, move it, set the speed of Picture 2, and shorten GIFs that are too long.
+- Sending 40 frames takes about 2 minutes. You can stop it, and send the picture again if something interrupts it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screen-dark.png">
+  <img alt="The Screen page with a preview of keys falling on a dark blue background" src="docs/images/screen-light.png">
+</picture>
+
+| | Frames | Speed |
+|---|---|---|
+| Picture 1 | Up to 40 | Set by the keyboard: faster while you type |
+| Picture 2 | Up to 128 | Yours, 32 to 500 ms a frame |
+
 ### Settings and clock
 - Choose the sleep time, 12 or 24 hour time, and the date order. The keyboard sleeps only over Bluetooth or the wireless receiver, not on the cable.
 - The app keeps the clock in sync with your PC: each time the keyboard connects and every hour, also from the tray. You can turn that off, or set the clock once.
@@ -71,7 +87,8 @@ Change what your keys do, set the light bar, and set the keyboard's clock and sl
 
 ## What it cannot do
 
-- Record macros or change the pictures on the screen. Use QK Config for those, but not at the same time as this app.
+- Record macros. Use QK Config for those, but not at the same time as this app.
+- Save the pictures that are on the keyboard now. It cannot send them back, so keep the files of your own. The two it came with are in QK Config's folder, under `led\qk100`.
 - Light the keys. The QK100 has six lights in the bar above the screen, and none under the keys.
 - Show several colours of your choice. The keyboard stores one colour, and "Many colours" is a set built into it.
 - Change the white Caps Lock and Num Lock lights, or smooth out the effects. Both are fixed in the keyboard.
@@ -92,7 +109,7 @@ To remove an installed app, use **Settings > Apps > Installed apps** in Windows.
 
 | Folder | Holds |
 |---|---|
-| `%APPDATA%\local.qk100.configurator` | Backups of your keyboard, and your choices about the app |
+| `%APPDATA%\local.qk100.configurator` | Backups of your keyboard, the pictures you sent, and your choices about the app |
 | `%LOCALAPPDATA%\local.qk100.configurator` | Window data and unsaved changes |
 
 ### Build it yourself
