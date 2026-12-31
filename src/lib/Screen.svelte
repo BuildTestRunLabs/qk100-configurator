@@ -10,7 +10,7 @@
     /** Why nothing can be sent now, or null. */
     blocked: string | null;
     /** Resolves once the upload has ended, well or not. */
-    onsend: (raw: Uint8Array) => Promise<boolean>;
+    onsend: (raw: Uint8Array, done: string) => Promise<boolean>;
     /** Null takes an earlier one away. */
     onproblem: (text: string | null) => void;
     /** Goes on with `onaction` if the user agrees. */
@@ -89,6 +89,12 @@
     for (const { key, thumb } of items) drawing = drawing.then(async () => void (thumbs.has(key) || thumbs.set(key, await thumb())));
   });
 
+  /** Slots 3 and 4 can be empty. Slots 1 and 2 always show a picture. */
+  const canBeEmpty = (n: number) => n > 1;
+  const isEmpty = (k: Kept | null) => k !== null && k.raw[1] === 0;
+  /** Whether a slot holds a picture that the app can save. A black one is what clearing leaves. */
+  const canSave = (k: Kept | null): k is Kept => k !== null && k.whole && k.raw.subarray(2 + k.raw[1]).some(Boolean);
+
   const refreshKept = (n: number) => keptPicture(n).then((k) => (kept = kept.with(n, k)));
   limits.forEach((_, i) => refreshKept(i));
 
@@ -107,7 +113,7 @@
           g.putImageData(new ImageData(fromPixels(toPixels(data)), WIDTH), 0, 0);
         } };
     }
-    if (!last) return null;
+    if (!last || isEmpty(last)) return null;
     const { raw } = last;
     return { count: raw[1], delay: raw[2] * 2, paint: (g: Context, i: number) => paintKept(g, raw, i) };
   });
@@ -118,12 +124,16 @@
   });
   let status = $derived(
     last && !last.whole
-      ? "The picture on the keyboard is incomplete. Send it again."
+      ? isEmpty(last)
+        ? "Clearing did not finish. Clear the slot again."
+        : "The picture on the keyboard is incomplete. Send it again."
       : choice && !choice.sent
         ? "Not sent yet"
-        : last
-          ? "Last sent from this PC"
-          : "Nothing sent from this PC yet",
+        : isEmpty(last)
+          ? "This slot is empty"
+          : last
+            ? "Last sent from this PC"
+            : "Nothing sent from this PC yet",
   );
 
   const place = ({ loaded, size, across, down, zoom }: Choice) => area(loaded.width, loaded.height, size, across / 100, down / 100, zoom / 100);
@@ -223,13 +233,54 @@
     if (!choice || last) return deliver();
     onask({
       title: `Replace what is in slot ${slot + 1}?`,
-      lines: [
-        "The app has no copy of it, because it was not sent from this PC, and the keyboard cannot send it back.",
-        library.originals.length ? "The two pictures the keyboard came with are safe in the library." : "If you do not have its file, it will be gone.",
-      ],
+      lines: unknown(slot),
       action: "Replace",
       onaction: deliver,
     });
+  }
+
+  /** The warning for a slot of which the app has no copy. */
+  const unknown = (n: number) => [
+    "The app has no copy of what is in this slot, because it was not sent from this PC. It cannot read it from the keyboard either.",
+    ...(canBeEmpty(n) ? ["If the keyboard shows the QK logo there, the slot is empty and nothing is lost."] : []),
+    `${canBeEmpty(n) ? "Otherwise its" : "Its"} picture will be gone, unless you have the file.`,
+    ...(library.originals.length ? ["The two pictures the keyboard came with are safe in the library."] : []),
+  ];
+
+  function clear() {
+    const target = slot;
+    const old = last;
+    onask({
+      title: `Clear slot ${target + 1}?`,
+      lines: [
+        canBeEmpty(target) ? "The keyboard will show the QK logo there." : "This slot cannot be empty, so it will hold a black picture.",
+        ...(canSave(old) ? ["The picture that is there now is saved to the library first."] : old ? [] : unknown(target)),
+      ],
+      action: "Clear",
+      onaction: async () => {
+        const raw = canBeEmpty(target) ? new Uint8Array([target, 0]) : pack(target, [SLOWEST], [new Uint8Array(2 * WIDTH * HEIGHT)]);
+        if (!(await saveCopy(target, old))) return;
+        const done = await onsend(raw, `Slot ${target + 1} is clear`);
+        await refreshKept(target);
+        if (done) choices = choices.with(target, null);
+      },
+    });
+  }
+
+  /** Saves what a slot holds, if the app can. Returns false if that failed, so nothing may be sent. */
+  async function saveCopy(target: number, old: Kept | null) {
+    if (!canSave(old)) return true;
+    working = true;
+    try {
+      await savePicture(await toFile(old.raw, `From slot ${target + 1}.png`));
+      refreshLibrary();
+      return true;
+    } catch (reason) {
+      onproblem(`Nothing was sent. The picture in slot ${target + 1} could not be saved first: ${reason}`);
+      return false;
+    } finally {
+      working = false;
+    }
   }
 
   async function deliver() {
@@ -240,16 +291,11 @@
     let raw: Uint8Array;
     try {
       raw = current ? await packed(target, current) : last!.raw;
-      if (current && old?.whole && saveFirst) {
-        await savePicture(await toFile(old.raw, `From slot ${target + 1}.png`));
-        refreshLibrary();
-      }
-    } catch (reason) {
-      return onproblem(`Nothing was sent. The picture in slot ${target + 1} could not be saved first: ${reason}`);
     } finally {
       working = false;
     }
-    const done = await onsend(raw);
+    if (current && saveFirst && !(await saveCopy(target, old))) return;
+    const done = await onsend(raw, `The picture is in slot ${target + 1}`);
     await refreshKept(target);
     // It may have been changed meanwhile.
     if (done && current && choices[target] === current) choices = choices.with(target, { ...current, sent: true });
@@ -289,8 +335,8 @@
   {#each kept as last, i}
     <label class={{ chosen: slot === i }}>
       <input type="radio" name="slot" value={i} aria-label="Slot {i + 1}" aria-describedby="slot-{i}" bind:group={slot} />
-      <canvas aria-hidden="true" width={WIDTH} height={HEIGHT} {@attach (c) => { if (last) paintKept(c.getContext("2d")!, last.raw, 0); }}></canvas>
-      <span><strong>Slot {i + 1}</strong><span>{i === 0 ? "Speeds up as you type" : "Plays at your speed"}</span><span id="slot-{i}">{last ? (last.whole ? some(last.raw[1]) : "Incomplete") : "Not known"}</span></span>
+      <canvas aria-hidden="true" width={WIDTH} height={HEIGHT} {@attach (c) => { if (last && !isEmpty(last)) paintKept(c.getContext("2d")!, last.raw, 0); }}></canvas>
+      <span><strong>Slot {i + 1}</strong><span>{i === 0 ? "Speeds up as you type" : "Plays at your speed"}</span><span id="slot-{i}">{last ? (last.whole ? (isEmpty(last) ? "Empty" : some(last.raw[1])) : "Incomplete") : "Not known"}</span></span>
     </label>
   {/each}
 </fieldset>
@@ -357,11 +403,12 @@
         Send to keyboard. The app itself never goes online. Follow the website's rules for its pictures.
       </p>
     {/if}
-    {#if choice && last?.whole}
+    {#if choice && canSave(last)}
       <label class="tick"><input type="checkbox" bind:checked={saveFirst} /> First save what is in slot {slot + 1} to the library</label>
     {/if}
     <div class="row">
       <button class="primary" disabled={!view || working || blocked !== null} title={blocked} onclick={send}>Send to keyboard</button>
+      <button disabled={(last?.whole && isEmpty(last)) || working || blocked !== null} title={blocked} onclick={clear}>Clear slot</button>
       <span class="status">{status}</span>
     </div>
     <p class="hint">

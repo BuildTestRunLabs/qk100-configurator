@@ -195,7 +195,8 @@ test("the app asks before replacing a picture it has no copy of", async ({ page 
   await button(page, "Falling keys").click();
   await send(page).click();
   const dialog = page.getByRole("dialog", { name: "Replace what is in slot 1?" });
-  await expect(dialog).toContainText("The app has no copy of it");
+  await expect(dialog).toContainText("The app has no copy of what is in this slot");
+  await expect(dialog).not.toContainText("QK logo");
   await page.keyboard.press("Escape");
   expect(await calls(page)).not.toContain("send_picture");
   await send(page).click();
@@ -205,6 +206,52 @@ test("the app asks before replacing a picture it has no copy of", async ({ page 
   await button(page, "Hopping key").click();
   await send(page).click();
   await expect.poll(() => page.evaluate(() => (window as any).pictures.length)).toBe(2);
+});
+
+test("the warning for slots 3 and 4 says that they may be empty", async ({ page }) => {
+  await show(page);
+  await slot(page, "Slot 4").check();
+  await button(page, "Falling keys").click();
+  await send(page).click();
+  await expect(page.getByRole("dialog")).toContainText("If the keyboard shows the QK logo there, the slot is empty and nothing is lost.");
+});
+
+test("slots 3 and 4 can be cleared, and their picture is saved first", async ({ page }) => {
+  await show(page, { 2: { raw: white(2), whole: true } });
+  await slot(page, "Slot 3").check();
+  await button(page, "Clear slot").click();
+  const dialog = page.getByRole("dialog", { name: "Clear slot 3?" });
+  await expect(dialog).toContainText("The keyboard will show the QK logo there.");
+  await expect(dialog).toContainText("saved to the library first");
+  await page.keyboard.press("Escape");
+  expect(await calls(page)).not.toContain("send_picture");
+  await button(page, "Clear slot").click();
+  await dialog.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(page.getByText("Slot 3 is clear")).toBeVisible();
+  expect(await page.evaluate(() => [...(window as any).pictures[0]])).toEqual([2, 0]);
+  expect(await library(page)).toEqual(["From slot 3.png"]);
+  await expect(page.getByText("Empty", { exact: true })).toBeVisible();
+  await expect(button(page, "Clear slot")).toBeDisabled();
+  await expect(send(page)).toBeDisabled();
+  // An empty slot is filled without a question, and there is nothing to save.
+  await button(page, "Falling keys").click();
+  await expect(page.getByRole("checkbox", { name: /First save/ })).toHaveCount(0);
+  await send(page).click();
+  await expect(page.getByText("The picture is in slot 3")).toBeVisible();
+});
+
+test("clearing slot 1 leaves it black, and drops the choice", async ({ page }) => {
+  await show(page);
+  await button(page, "Falling keys").click();
+  await button(page, "Clear slot").click();
+  const dialog = page.getByRole("dialog", { name: "Clear slot 1?" });
+  await expect(dialog).toContainText("This slot cannot be empty, so it will hold a black picture.");
+  await expect(dialog).toContainText("The app has no copy of what is in this slot");
+  await dialog.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(page.getByText("Slot 1 is clear")).toBeVisible();
+  await expect.poll(() => sent(page)).toMatchObject({ slot: 0, frames: 1, pixel: [0, 0] });
+  await expect(button(page, "Falling keys")).toHaveAttribute("aria-pressed", "false");
+  expect(await library(page)).toEqual([]);
 });
 
 test("the picture in a slot is saved before it is replaced, and can be sent again unchanged", async ({ page }) => {

@@ -232,12 +232,12 @@
   }
 
   /** Returns whether all of the picture arrived. */
-  async function send(raw: Uint8Array) {
+  async function send(raw: Uint8Array, done: string) {
     sending = true;
     message = null;
     try {
       await sendPicture(raw);
-      message = { text: `The picture is in slot ${raw[0] + 1}`, failed: false };
+      message = { text: done, failed: false };
       return true;
     } catch (reason) {
       message = { text: String(reason), failed: true };

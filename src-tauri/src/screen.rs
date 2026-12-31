@@ -30,12 +30,13 @@ pub struct Picture {
 
 impl Picture {
     /// `raw` is the slot, the number of frames, their delays, then the frames.
+    /// No frames clear a slot. The keyboard has a page for that in slots 2 and 3 only.
     /// None if the slot cannot hold it or a delay is not played as given.
     pub fn parse(raw: &[u8]) -> Option<Picture> {
         let (&[slot, count], rest) = raw.split_first_chunk()?;
         let count = usize::from(count);
         let (delays, frames) = rest.split_at_checked(count)?;
-        let valid = (1..=*LIMITS.get(usize::from(slot))?).contains(&count)
+        let valid = (usize::from(slot < 2)..=*LIMITS.get(usize::from(slot))?).contains(&count)
             && frames.len() == count * FRAME
             // The keyboard plays anything under 32 ms at 50 ms.
             && delays.iter().all(|d| (16..=250).contains(d));
@@ -44,8 +45,12 @@ impl Picture {
 
     /// The data as the keyboard stores it: header, frames, and `FF` up to a whole chunk.
     pub fn chunks(&self) -> Vec<[u8; CHUNK]> {
-        let mut data = vec![self.delays.len() as u8];
-        data.extend(&self.delays);
+        let mut data = Vec::new();
+        // Without a number of frames the header stays erased, which marks an empty slot.
+        if !self.delays.is_empty() {
+            data.push(self.delays.len() as u8);
+            data.extend(&self.delays);
+        }
         data.resize(HEADER, 0xFF);
         data.extend(&self.frames);
         data.resize(data.len().next_multiple_of(CHUNK), 0xFF);
@@ -197,6 +202,10 @@ mod tests {
         let whole = picture(1, 2);
         assert!(Picture::parse(&whole[..whole.len() - 1]).is_none());
         assert!(Picture::parse(&[]).is_none());
+        for (slot, fits) in [(0, false), (1, false), (2, true), (3, true), (4, false)] {
+            assert_eq!(Picture::parse(&[slot, 0]).is_some(), fits, "{slot} cleared");
+        }
+        assert_eq!(Picture::parse(&[2, 0]).unwrap().chunks(), [[0xFF; CHUNK]]);
         assert!(Picture::parse(&[1, 9]).is_none());
         for (delay, valid) in [(15, false), (16, true), (250, true), (251, false)] {
             let mut raw = picture(1, 1);

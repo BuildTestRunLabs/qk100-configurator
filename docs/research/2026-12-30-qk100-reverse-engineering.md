@@ -163,6 +163,7 @@ Added 2026-12-31, from the firmware and QK Config's upload routine (`43A2F6`). `
 | Item | Finding | Tag |
 |---|---|---|
 | Slot addresses | Slot 0 `498000` and slot 1 `711000` in the first memory chip; slots 2 and 3 at `0` and `800000` in a second one (`384A`) | O |
+| Empty slot | Slots 2 and 3 show a page with the QK logo if the number of frames is 0, or if it and the first delay are `FF`. Slots 0 and 1 are not checked (`EA14`) | O |
 | Slot choice | Op `72` does not name a slot. The one selected before by a clock packet is used, slot 0 after a start (`327C`, `384A`). Any number above 3 leaves the address from before in use | O |
 | Op `38` | Uploads to address 0 of the chip last used. Must never be sent | O |
 | Chunk | 4096 bytes. The keyboard erases one 4 KB sector, writes it, then answers `01 5A 02` on interface 2 (`32EC`, `698A`) | O |

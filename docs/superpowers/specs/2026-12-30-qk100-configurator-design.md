@@ -122,7 +122,8 @@ A UI test must cover each rule, including pressing Esc on every pop-up while the
 ### Screen
 
 - 135 x 240 portrait LCD. Import GIF, PNG or JPEG, then fill or fit, move, and set one speed. Reordering and deleting frames, and a delay for each, may follow.
-- Limit of 40 frames in slot 0 and 128 in the others. A longer GIF asks whether to trim the end or drop frames evenly.
+- Limit of 40 frames in slot 0 and 128 in the others.
+- Clearing slots 2 and 3 sends one chunk of `FF`, which the firmware takes as an empty slot. Slots 0 and 1 have no such check, so they get one black frame. A longer GIF asks whether to trim the end or drop frames evenly.
 - Two original animations come with the app, drawn by code and under its MIT license.
 - Upload has its own button and progress bar, separate from Apply, because it takes longer.
 - Drawing tools and text overlays from QK Config are left out of version 1.
