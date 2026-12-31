@@ -2,6 +2,7 @@
 
 use crate::keymap::Layer;
 use crate::protocol::{self, Payload, Section};
+use crate::screen::{CHUNK, Picture};
 use crate::transport::{LinkError, Transport};
 
 /// Milliseconds between packets, as QK Config does it.
@@ -94,6 +95,71 @@ pub fn set_clock(t: &mut dyn Transport, now: &dyn Fn() -> Payload, stop: &dyn Fn
         }
     }
     result
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UploadError {
+    /// The picture on the keyboard is unchanged.
+    NotStarted(LinkError),
+    /// The slot may hold a mix of the old and the new picture.
+    Stopped,
+    /// As `Stopped`, but not by the user.
+    Incomplete(LinkError),
+}
+
+/// Replaces the picture in a slot. `progress` gets the chunks stored and the chunks in all.
+/// The keyboard counts chunks, so after a lost answer everything is sent again, never one chunk.
+pub fn upload(
+    t: &mut dyn Transport,
+    p: &Picture,
+    stop: &dyn Fn() -> bool,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<(), UploadError> {
+    let chunks = p.chunks();
+    let mut damaged = false;
+    let mut result = Ok(());
+    for _ in 0..ATTEMPTS {
+        result = upload_once(t, p.slot, &chunks, stop, progress, &mut damaged);
+        match result {
+            Ok(()) | Err(UploadError::NotStarted(LinkError::Disconnected) | UploadError::Incomplete(LinkError::Disconnected)) => break,
+            // The keyboard still waits for data, and gives up after this rest.
+            Err(_) => t.pause(RECOVERY),
+        }
+        if result == Err(UploadError::Stopped) {
+            break;
+        }
+    }
+    result
+}
+
+fn upload_once(
+    t: &mut dyn Transport,
+    slot: u8,
+    chunks: &[[u8; CHUNK]],
+    stop: &dyn Fn() -> bool,
+    progress: &mut dyn FnMut(usize, usize),
+    damaged: &mut bool,
+) -> Result<(), UploadError> {
+    let failed = |damaged: bool, e| if damaged { UploadError::Incomplete(e) } else { UploadError::NotStarted(e) };
+    command(t, &protocol::begin())
+        .and_then(|_| command(t, &protocol::picture_request(slot, chunks.len() as u16)))
+        .map_err(|e| failed(*damaged, e))?;
+    progress(0, chunks.len());
+    for (i, chunk) in chunks.iter().enumerate() {
+        if stop() {
+            return Err(UploadError::Stopped);
+        }
+        let sent = t.send_chunk(chunk);
+        *damaged |= sent != Err(LinkError::Unopenable);
+        sent.map_err(|e| failed(*damaged, e))?;
+        progress(i + 1, chunks.len());
+    }
+    t.pause(80);
+    // Every chunk was confirmed, so the picture is whole whatever the answer.
+    if command(t, &protocol::commit()).is_err() {
+        t.pause(RECOVERY);
+    }
+    Ok(())
 }
 
 fn write_once(t: &mut dyn Transport, s: Section, raw: &[u8]) -> Result<(), WriteError> {
@@ -213,6 +279,7 @@ pub fn read_layer(t: &mut dyn Transport, index: u8) -> Result<Layer, LinkError> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::screen::FRAME;
     use crate::sim::{Fault, SimTransport};
 
     #[test]
@@ -464,6 +531,70 @@ mod tests {
         sim.busy = 100_000;
         assert_eq!(set_clock(&mut sim, &now, &|| false), Err(LinkError::Rejected));
         assert!(sim.waited_ms < 12_000);
+    }
+
+    fn picture() -> Picture {
+        let frames = (0..2 * FRAME).map(|i| (i / 1000) as u8).collect();
+        Picture { slot: 1, delays: vec![20, 30], frames }
+    }
+
+    #[test]
+    fn a_picture_arrives_whole_and_is_shown() {
+        let mut sim = SimTransport::new();
+        let mut seen = Vec::new();
+        upload(&mut sim, &picture(), &|| false, &mut |done, total| seen.push((done, total))).unwrap();
+        assert_eq!(sim.pictures[1], picture().chunks().concat());
+        assert_eq!((sim.pictures[0].len(), sim.shown), (0, Some(1)));
+        assert_eq!(ops(&sim), [0x18, 0x72, 0x02]);
+        assert_eq!((sim.sent[1][2], sim.sent[1][8], sim.sent[1][9]), (1, 32, 0));
+        assert_eq!((seen[0], seen.len(), seen[32]), ((0, 32), 33, (32, 32)));
+    }
+
+    #[test]
+    fn a_lost_answer_starts_again_from_the_first_chunk() {
+        let mut sim = SimTransport::new();
+        sim.fault = Some(Fault::LoseChunkReply(3));
+        assert_eq!(upload(&mut sim, &picture(), &|| false, &mut |_, _| {}), Ok(()));
+        assert_eq!(ops(&sim), [0x18, 0x72, 0x18, 0x72, 0x02]);
+        assert_eq!(sim.pictures[1], picture().chunks().concat());
+        assert!(sim.waited_ms >= 2200);
+    }
+
+    #[test]
+    fn stopping_or_unplugging_partway_is_incomplete() {
+        let mut sim = SimTransport::new();
+        let asked = std::cell::Cell::new(0);
+        let stop = || {
+            asked.set(asked.get() + 1);
+            asked.get() > 4
+        };
+        assert_eq!(upload(&mut sim, &picture(), &stop, &mut |_, _| {}), Err(UploadError::Stopped));
+        assert_eq!(ops(&sim), [0x18, 0x72]);
+        // The keyboard had time to give up, so the next command is not disturbed.
+        assert!(read_layer(&mut sim, 0).is_ok());
+
+        let mut sim = SimTransport::new();
+        sim.fault = Some(Fault::DisconnectAfter(5));
+        let result = upload(&mut sim, &picture(), &|| false, &mut |_, _| {});
+        assert_eq!(result, Err(UploadError::Incomplete(LinkError::Disconnected)));
+        assert_eq!(ops(&sim), [0x18, 0x72]);
+    }
+
+    #[test]
+    fn a_refused_request_changes_nothing() {
+        let mut sim = SimTransport::new();
+        sim.fault = Some(Fault::Reject(99));
+        let result = upload(&mut sim, &picture(), &|| false, &mut |_, _| {});
+        assert_eq!(result, Err(UploadError::NotStarted(LinkError::Rejected)));
+        assert!(sim.pictures[1].is_empty());
+    }
+
+    #[test]
+    fn a_picture_that_all_arrived_is_not_sent_again_for_a_refused_commit() {
+        let mut sim = SimTransport::new();
+        sim.fault = Some(Fault::RefuseCommit);
+        assert_eq!(upload(&mut sim, &picture(), &|| false, &mut |_, _| {}), Ok(()));
+        assert_eq!(ops(&sim), [0x18, 0x72, 0x02]);
     }
 
     #[test]

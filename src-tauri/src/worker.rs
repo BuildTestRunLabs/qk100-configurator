@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,7 @@ use crate::keymap::Layer;
 use crate::lights::written;
 use crate::preferences::Preferences;
 use crate::protocol::{self, Payload, Section};
+use crate::screen::CHUNK;
 use crate::transport::{LinkError, Transport};
 
 /// Time between two clock syncs, and after a failed one.
@@ -106,6 +108,10 @@ impl<H: Host> Transport for Watched<'_, H> {
 
     fn receive(&mut self) -> Result<Payload, LinkError> {
         self.link.receive()
+    }
+
+    fn send_chunk(&mut self, _: &[u8; CHUNK]) -> Result<(), LinkError> {
+        unreachable!("pictures are not sent while reading")
     }
 
     fn pause(&mut self, ms: u64) {
@@ -399,6 +405,11 @@ mod tests {
         lighting: Option<[u8; 64]>,
         /// Operations sent, in order.
         ops: Vec<u8>,
+        chunks: u32,
+        /// QK Config starts, or the user presses Stop, after this many chunks.
+        vendor_app_after_chunks: Option<u32>,
+        stop_after_chunks: Option<u32>,
+        stop: Arc<AtomicBool>,
         /// Refuse everything in the next session.
         refuse: bool,
     }
@@ -421,6 +432,15 @@ mod tests {
         }
         fn receive(&mut self) -> Result<Payload, LinkError> {
             self.0.receive()
+        }
+        fn send_chunk(&mut self, chunk: &[u8; CHUNK]) -> Result<(), LinkError> {
+            let mut w = self.1.lock().unwrap();
+            w.chunks += 1;
+            w.vendor_app |= w.vendor_app_after_chunks.is_some_and(|n| w.chunks >= n);
+            if w.stop_after_chunks.is_some_and(|n| w.chunks >= n) {
+                w.stop.store(true, Relaxed);
+            }
+            self.0.send_chunk(chunk)
         }
         fn pause(&mut self, ms: u64) {
             let mut w = self.1.lock().unwrap();

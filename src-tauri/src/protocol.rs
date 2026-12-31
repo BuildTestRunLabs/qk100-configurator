@@ -67,6 +67,14 @@ pub fn clock_request() -> Payload {
     p
 }
 
+/// Asks to replace the picture in a slot. The firmware does not check the slot, so it must be 0 or 1.
+pub fn picture_request(slot: u8, chunks: u16) -> Payload {
+    let mut p = command(0x72);
+    p[2] = slot;
+    p[8..10].copy_from_slice(&chunks.to_le_bytes());
+    p
+}
+
 /// The packet that sets the clock. Weekday 0 is Sunday.
 /// `5A` in byte 2 means "set the time". In byte 0 it would also change the screen.
 pub fn clock(year: u16, month: u8, day: u8, hour: u8, minute: u8, second: u8, weekday: u8) -> Payload {
@@ -148,6 +156,13 @@ mod tests {
             assert_eq!(write_request(section), expected);
         }
         assert_eq!(clock_request()[..9], [0x04, 0x28, 0, 0, 0, 0, 0, 0, 1]);
+    }
+
+    #[test]
+    fn picture_requests() {
+        let mut expected = [0; 64];
+        (expected[0], expected[1], expected[2], expected[8], expected[9]) = (0x04, 0x72, 1, 0xEA, 0x07);
+        assert_eq!(picture_request(1, 2026), expected);
     }
 
     #[test]

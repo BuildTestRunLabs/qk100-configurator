@@ -6,6 +6,7 @@ pub mod keymap;
 pub mod lights;
 mod preferences;
 pub mod protocol;
+pub mod screen;
 #[cfg(test)]
 mod sim;
 pub mod transport;

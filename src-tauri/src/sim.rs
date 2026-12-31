@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 
 use crate::protocol::{Payload, Section};
+use crate::screen::CHUNK;
 use crate::transport::{LinkError, Transport};
 
 pub enum Fault {
@@ -20,6 +21,10 @@ pub enum Fault {
     SkipReply,
     /// Refuse write requests, answer everything else.
     RefuseWrites,
+    /// Store this chunk of a picture, but lose the answer, once.
+    LoseChunkReply(usize),
+    /// Refuse the command that ends a transfer.
+    RefuseCommit,
 }
 
 pub struct SimTransport {
@@ -38,6 +43,12 @@ pub struct SimTransport {
     pub clock: Option<Payload>,
     /// Times the command after a clock packet is seen as not processed yet, while the screen is redrawn.
     pub busy: usize,
+    /// The data in each picture slot.
+    pub pictures: [Vec<u8>; 2],
+    /// The slot on the screen.
+    pub shown: Option<u8>,
+    /// Slot, chunks announced and chunks received.
+    receiving: Option<(u8, usize, usize)>,
     /// What is being written and packets received so far. None: the clock.
     writing: Option<(Option<Section>, usize)>,
     replies: VecDeque<Payload>,
@@ -67,6 +78,9 @@ impl SimTransport {
             sum_offset: 0,
             clock: None,
             busy: 1,
+            pictures: Default::default(),
+            shown: None,
+            receiving: None,
             writing: None,
             replies: VecDeque::new(),
             sum: 0,
@@ -124,6 +138,10 @@ impl SimTransport {
                 self.writing = Some((None, 0));
                 return Some(Vec::new());
             }
+            0x72 => {
+                self.receiving = Some((p[2], u16::from_le_bytes([p[8], p[9]]).into(), 0));
+                return Some(Vec::new());
+            }
             0x12 => (self.lighting.to_vec(), 1),
             0x14 => (self.macros.to_vec(), 48),
             0x16 => (self.settings.to_vec(), 1),
@@ -164,7 +182,7 @@ impl Transport for SimTransport {
             self.writing = (n + 1 < section.packets() as usize).then_some((what, n + 1));
             return Ok(());
         }
-        self.stuck |= self.replies.len() > 1;
+        self.stuck |= self.replies.len() > 1 || self.receiving.is_some();
         if self.stuck {
             self.replies = VecDeque::from([*p, [0; 64]]);
             return Ok(());
@@ -172,6 +190,7 @@ impl Transport for SimTransport {
         let refuse = match &mut self.fault {
             Some(Fault::RefuseWrites) => matches!(p[1], 0x11 | 0x13 | 0x17),
             Some(Fault::RefuseOnce) => true,
+            Some(Fault::RefuseCommit) => p[1] == 0x02,
             Some(Fault::Reject(n)) if *n > 0 => {
                 *n -= 1;
                 true
@@ -229,7 +248,33 @@ impl Transport for SimTransport {
         if self.idle_ms > 2000 {
             self.stuck = false;
             self.writing = None;
+            self.receiving = None;
             self.replies.clear();
         }
+    }
+
+    fn send_chunk(&mut self, chunk: &[u8; CHUNK]) -> Result<(), LinkError> {
+        match &mut self.fault {
+            Some(Fault::DisconnectAfter(0)) => {
+                self.receiving = None;
+                return Err(LinkError::Disconnected);
+            }
+            Some(Fault::DisconnectAfter(n)) => *n -= 1,
+            _ => {}
+        }
+        self.idle_ms = 0;
+        let (slot, total, done) = self.receiving.ok_or(LinkError::Rejected)?;
+        let area = &mut self.pictures[slot as usize];
+        area.resize(area.len().max((done + 1) * CHUNK), 0);
+        area[done * CHUNK..][..CHUNK].copy_from_slice(chunk);
+        self.receiving = (done + 1 < total).then_some((slot, total, done + 1));
+        if self.receiving.is_none() {
+            self.shown = Some(slot);
+        }
+        if matches!(self.fault, Some(Fault::LoseChunkReply(n)) if n == done + 1) {
+            self.fault = None;
+            return Err(LinkError::Rejected);
+        }
+        Ok(())
     }
 }

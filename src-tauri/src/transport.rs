@@ -1,17 +1,20 @@
 //! Moving packets to and from a keyboard.
 
 use std::ffi::CString;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hidapi::{HidApi, HidDevice};
 
 use crate::protocol::{self, Payload};
+use crate::screen::CHUNK;
 
 const VID: u16 = 0x05AC;
 const PID: u16 = 0x024F;
 const PRODUCT: &str = "QK100";
 /// Usage page and usage of the interface that takes commands.
 const COMMANDS: (u16, u16) = (0xFF13, 0x01);
+/// Longest wait for the keyboard to store one chunk of a picture.
+const CHUNK_ANSWER: Duration = Duration::from_millis(1500);
 /// Usage page and usage of the interface that takes screen data.
 const SCREEN: (u16, u16) = (0xFF68, 0x61);
 
@@ -30,6 +33,8 @@ pub trait Transport: Send {
     fn send(&mut self, p: &Payload) -> Result<(), LinkError>;
     fn receive(&mut self) -> Result<Payload, LinkError>;
     fn pause(&mut self, ms: u64);
+    /// Sends one chunk of a picture and waits until the keyboard has stored it.
+    fn send_chunk(&mut self, chunk: &[u8; CHUNK]) -> Result<(), LinkError>;
 }
 
 /// One HID interface as listed by the system.
@@ -43,16 +48,14 @@ pub struct Candidate {
     pub path: CString,
 }
 
+fn find(all: &[Candidate], usage: (u16, u16)) -> Option<&Candidate> {
+    all.iter()
+        .find(|c| (c.vid, c.pid) == (VID, PID) && c.product == PRODUCT && (c.usage_page, c.usage) == usage)
+}
+
 /// Other QK models share the USB ID, so the product name and both interfaces must match too.
 pub fn pick_command_interface(all: &[Candidate]) -> Option<&Candidate> {
-    let find = |(page, usage)| {
-        all.iter().find(|c| {
-            (c.vid, c.pid) == (VID, PID)
-                && c.product == PRODUCT
-                && (c.usage_page, c.usage) == (page, usage)
-        })
-    };
-    find(SCREEN).and(find(COMMANDS))
+    find(all, SCREEN).and(find(all, COMMANDS))
 }
 
 fn list(api: &HidApi) -> Vec<Candidate> {
@@ -75,6 +78,8 @@ pub fn keyboard_present() -> bool {
 
 pub struct HidTransport {
     device: HidDevice,
+    /// Opened when the first picture is sent.
+    screen: Option<HidDevice>,
 }
 
 impl HidTransport {
@@ -85,7 +90,17 @@ impl HidTransport {
         let device = api
             .open_path(&found.path)
             .map_err(|_| LinkError::Unopenable)?;
-        Ok(HidTransport { device })
+        Ok(HidTransport { device, screen: None })
+    }
+
+    fn screen(&mut self) -> Result<&HidDevice, LinkError> {
+        if self.screen.is_none() {
+            let api = HidApi::new().map_err(|_| LinkError::Disconnected)?;
+            let all = list(&api);
+            let found = find(&all, SCREEN).ok_or(LinkError::Disconnected)?;
+            self.screen = Some(api.open_path(&found.path).map_err(|_| LinkError::Unopenable)?);
+        }
+        Ok(self.screen.as_ref().expect("opened above"))
     }
 }
 
@@ -108,6 +123,27 @@ impl Transport for HidTransport {
 
     fn pause(&mut self, ms: u64) {
         std::thread::sleep(Duration::from_millis(ms));
+    }
+
+    fn send_chunk(&mut self, chunk: &[u8; CHUNK]) -> Result<(), LinkError> {
+        let screen = self.screen()?;
+        let mut answer = [0; 65];
+        // An answer that came too late for an earlier chunk must not count for this one.
+        while screen.read_timeout(&mut answer, 0).map_err(|_| LinkError::Disconnected)? > 0 {}
+        let mut report = [0; CHUNK + 1];
+        report[1..].copy_from_slice(chunk);
+        screen.write(&report).map_err(|_| LinkError::Disconnected)?;
+        let end = Instant::now() + CHUNK_ANSWER;
+        loop {
+            let left = end.saturating_duration_since(Instant::now()).as_millis() as i32;
+            if left == 0 {
+                return Err(LinkError::Rejected);
+            }
+            let n = screen.read_timeout(&mut answer, left).map_err(|_| LinkError::Disconnected)?;
+            if answer[..n].starts_with(&[0x01, 0x5A, 0x02]) {
+                return Ok(());
+            }
+        }
     }
 }
 
