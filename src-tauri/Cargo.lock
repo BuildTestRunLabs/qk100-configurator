@@ -2147,7 +2147,7 @@ dependencies = [
 
 [[package]]
 name = "qk100-configurator"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "hidapi",
  "serde",
