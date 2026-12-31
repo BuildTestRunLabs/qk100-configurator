@@ -232,6 +232,8 @@ test("slots 3 and 4 can be cleared, and their picture is saved first", async ({ 
   expect(await page.evaluate(() => [...(window as any).pictures[0]])).toEqual([2, 0]);
   expect(await library(page)).toEqual(["From slot 3.png"]);
   await expect(page.getByText("Empty", { exact: true })).toBeVisible();
+  // Its small picture is gone too.
+  expect(await page.locator(".slots canvas").nth(2).evaluate((c: HTMLCanvasElement) => c.getContext("2d")!.getImageData(67, 120, 1, 1).data[3])).toBe(0);
   await expect(button(page, "Clear slot")).toBeDisabled();
   await expect(send(page)).toBeDisabled();
   // An empty slot is filled without a question, and there is nothing to save.

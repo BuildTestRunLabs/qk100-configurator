@@ -349,7 +349,11 @@
   {#each kept as last, i}
     <label class={{ chosen: slot === i }}>
       <input type="radio" name="slot" value={i} aria-label="Slot {i + 1}" aria-describedby="slot-{i}" bind:group={slot} />
-      <canvas aria-hidden="true" width={WIDTH} height={HEIGHT} {@attach (c) => { if (last && !isEmpty(last)) paintKept(c.getContext("2d")!, last.raw, 0); }}></canvas>
+      <canvas aria-hidden="true" width={WIDTH} height={HEIGHT} {@attach (c) => {
+          const g = c.getContext("2d")!;
+          if (last && !isEmpty(last)) paintKept(g, last.raw, 0);
+          else g.clearRect(0, 0, WIDTH, HEIGHT);
+        }}></canvas>
       <span><strong>Slot {i + 1}</strong><span>{i === 0 ? "Speeds up as you type" : "Plays at your speed"}</span><span id="slot-{i}">{last ? (last.whole ? (isEmpty(last) ? "Empty" : some(last.raw[1])) : "Incomplete") : "Not known"}</span></span>
     </label>
   {/each}
