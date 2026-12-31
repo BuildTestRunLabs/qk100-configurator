@@ -115,7 +115,8 @@ pub fn save(dir: &Path, name: &str, data: &[u8]) -> io::Result<String> {
     if stem.is_empty() || stem.contains(|c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c)) || data.len() > MOST_BYTES {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let mut number = 1;
+    // The originals have their own names.
+    let mut number = if ORIGINALS.iter().any(|o| o.eq_ignore_ascii_case(&format!("{stem}.{extension}"))) { 2 } else { 1 };
     loop {
         let name = if number == 1 { format!("{stem}.{extension}") } else { format!("{stem} ({number}).{extension}") };
         let path = dir.join(&name);
@@ -246,6 +247,10 @@ mod tests {
         // Another picture with the same name does not replace the first.
         save(&dir, "sun.gif", b"GIF89a two").unwrap();
         assert_eq!(save(&dir, "sun.gif", b"GIF89a two").unwrap(), "sun (2).gif");
+        // Not taken for the picture the keyboard came with.
+        let own = save(&dir, "original 1.gif", b"GIF89a own").unwrap();
+        assert_eq!(own, "original 1 (2).gif");
+        fs::remove_file(dir.join(own)).unwrap();
         let mut names = saved(&dir);
         names.sort();
         assert_eq!(names, ["sun (2).gif", "sun.gif"]);

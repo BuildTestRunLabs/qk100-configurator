@@ -80,7 +80,11 @@
     ...library.saved.map((name) => fromFile(`saved:${name}`, name, () => openPicture(name))),
   ]);
 
-  const refreshLibrary = () => listPictures().then((l) => (library = l));
+  const refreshLibrary = () =>
+    listPictures().then((l) => {
+      library = l;
+      for (const key of thumbs.keys()) if (key.startsWith("saved:") && !l.saved.includes(key.slice(6))) thumbs.delete(key);
+    });
   // Files may have been added or deleted in File Explorer.
   $effect(() => {
     if (visible) refreshLibrary();
@@ -252,11 +256,12 @@
     "The app has no copy of what is in this slot, because it was not sent from this PC. It cannot read it from the keyboard either.",
     ...(canBeEmpty(n) ? ["If the keyboard shows the QK logo there, the slot is empty and nothing is lost."] : []),
     `${canBeEmpty(n) ? "Otherwise its" : "Its"} picture will be gone, unless you have the file.`,
-    ...(library.originals.length ? ["The two pictures the keyboard came with are safe in the library."] : []),
+    ...(library.originals.length === 2 ? ["The two pictures the keyboard came with are safe in the library."] : []),
   ];
 
   function clear() {
     const target = slot;
+    const current = choice;
     const old = last;
     onask({
       title: `Clear slot ${target + 1}?`,
@@ -271,7 +276,7 @@
         if (save && !(await saveCopy(target, old))) return;
         const done = await onsend(raw, `Slot ${target + 1} is clear`);
         await refreshKept(target);
-        if (done) choices = choices.with(target, null);
+        if (done && choices[target] === current) choices = choices.with(target, null);
       },
     });
   }
@@ -292,10 +297,16 @@
     }
   }
 
+  function remember(target: number, key: string | null) {
+    sources = sources.with(target, key);
+    localStorage.setItem("sources", JSON.stringify(sources));
+  }
+
   async function deliver() {
     const target = slot;
     const current = choice;
     const old = last;
+    const save = saveFirst;
     working = true;
     let raw: Uint8Array;
     try {
@@ -303,14 +314,14 @@
     } finally {
       working = false;
     }
-    if (current && saveFirst && !(await saveCopy(target, old))) return;
+    if (current && save && !(await saveCopy(target, old))) return;
+    const before = sources[target];
+    // The window may close as soon as the upload ends. Until this is known again, the app offers to save a copy.
+    if (current) remember(target, null);
     const done = await onsend(raw, `The picture is in slot ${target + 1}`);
     await refreshKept(target);
     // An incomplete picture can be sent again later, without a choice.
-    if (current && (done || !kept[target]?.whole)) {
-      sources = sources.with(target, current.key);
-      localStorage.setItem("sources", JSON.stringify(sources));
-    }
+    if (current) remember(target, done || !kept[target]?.whole ? current.key : before);
     // It may have been changed meanwhile.
     if (done && current && choices[target] === current) choices = choices.with(target, { ...current, sent: true });
   }
@@ -341,7 +352,7 @@
   </div>
 {/snippet}
 
-<svelte:window onkeydown={(e) => (pressed += e.repeat ? 0 : 1)} />
+<svelte:window onfocus={() => visible && refreshLibrary()} onkeydown={(e) => (pressed += e.repeat ? 0 : 1)} />
 
 <h2>Screen</h2>
 <fieldset class="slots">

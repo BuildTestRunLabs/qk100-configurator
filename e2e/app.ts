@@ -72,7 +72,7 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
           uploading(0);
           w.uploading = uploading;
           const failure = w.sendMode === "hang" ? await new Promise<string | undefined>((done) => (w.endUpload = done)) : undefined;
-          w.kept = { ...w.kept, [raw[0]]: { raw: [...raw], whole: !failure } };
+          if (!failure?.includes("Nothing was changed")) w.kept = { ...w.kept, [raw[0]]: { raw: [...raw], whole: !failure } };
           w.push({ connection: { state: "ready" }, snapshot: w.current.snapshot });
           if (failure) throw failure;
         },

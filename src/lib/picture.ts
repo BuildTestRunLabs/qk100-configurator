@@ -81,7 +81,8 @@ export async function load(file: File): Promise<Loaded> {
     await decoder.completed;
     const total = decoder.tracks.selectedTrack!.frameCount;
     // Few frames are kept sharp enough to zoom in.
-    const detail = Math.min(CLOSEST, Math.max(1, Math.sqrt(MOST_MEMORY / (Math.min(total, MOST_FRAMES) * WIDTH * HEIGHT * 4))));
+    const bytes = Math.min(total, MOST_FRAMES) * size.width * size.height * scaleFor(size.width, size.height) ** 2 * 4;
+    const detail = Math.min(CLOSEST, Math.max(1, Math.sqrt(MOST_MEMORY / bytes)));
     for (let i = 0; i < Math.min(total, MOST_FRAMES); i++) {
       const { image } = await decoder.decode({ frameIndex: i });
       try {
@@ -114,9 +115,13 @@ export async function first(data: ArrayBuffer): Promise<ImageBitmap | null> {
   }
 }
 
+/** The scale at which a picture fills the screen `detail` times over, or less if it would be very long. */
+const scaleFor = (width: number, height: number, detail = 1) =>
+  Math.min(detail * Math.max(WIDTH / width, HEIGHT / height), (detail * 2 * HEIGHT) / Math.max(width, height));
+
 /** A copy on black that still fills the screen `detail` times over, but is not much larger. */
 async function shrink(image: CanvasImageSource, width: number, height: number, detail = 1) {
-  const scale = Math.min(1, detail * Math.max(WIDTH / width, HEIGHT / height), (detail * 2 * HEIGHT) / Math.max(width, height));
+  const scale = Math.min(1, scaleFor(width, height, detail));
   const canvas = new OffscreenCanvas(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
   const context = canvas.getContext("2d")!;
   context.fillRect(0, 0, canvas.width, canvas.height);

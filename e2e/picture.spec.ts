@@ -77,6 +77,17 @@ test("only the first 500 frames are loaded", async ({ page }) => {
   expect([got.pixels.length, got.delays.length, got.total]).toEqual([500, 500, 1000]);
 });
 
+test("a long, wide GIF stays within the memory limit", async ({ page }) => {
+  const long = gif(1280, 720, Array(128).fill({ w: 1, h: 1, pixels: [1] }));
+  const bytes = await page.evaluate(async (data) => {
+    const { load } = await import("/src/lib/picture.ts" as string);
+    const { width, height, frames } = await load(new File([new Uint8Array(data)], "a.gif"));
+    return width * height * 4 * frames.length;
+  }, long);
+  expect(bytes).toBeLessThan(151 * 1024 * 1024);
+  expect(bytes).toBeGreaterThan(140 * 1024 * 1024);
+});
+
 test("a large picture is kept no larger than the closest zoom needs", async ({ page }) => {
   const png = await page.evaluate(async () => {
     const c = new OffscreenCanvas(2000, 1200);

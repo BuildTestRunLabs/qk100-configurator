@@ -123,6 +123,8 @@ A UI test must cover each rule, including pressing Esc on every pop-up while the
 
 - 135 x 240 portrait LCD. Import GIF, PNG or JPEG, then fill or fit, move, and set one speed. Reordering and deleting frames, and a delay for each, may follow.
 - Limit of 40 frames in slot 0 and 128 in the others.
+- The library is a folder of picture files inside the backup folder. The app remembers which of them it sent to each slot.
+- Before a picture is replaced or its slot cleared, the app offers to save its copy of what was sent, as a PNG that moves. The box is ticked unless the library has the file. Without a copy it asks first.
 - Clearing slots 2 and 3 sends one chunk of `FF`, which the firmware takes as an empty slot. Slots 0 and 1 have no such check, so they get one black frame. A longer GIF asks whether to trim the end or drop frames evenly.
 - Two original animations come with the app, drawn by code and under its MIT license.
 - Upload has its own button and progress bar, separate from Apply, because it takes longer.

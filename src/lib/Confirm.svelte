@@ -14,9 +14,9 @@
 </script>
 
 <!-- Esc and Cancel both end in onclose. -->
-<dialog aria-labelledby="confirm-title" {onclose} {@attach (dialog) => dialog.showModal()}>
+<dialog aria-labelledby="confirm-title" aria-describedby="confirm-lines" {onclose} {@attach (dialog) => dialog.showModal()}>
   <h3 id="confirm-title">{title}</h3>
-  {#each lines as line}<p>{line}</p>{/each}
+  <div id="confirm-lines">{#each lines as line}<p>{line}</p>{/each}</div>
   {#if option}
     <label><input type="checkbox" bind:checked={ticked} /> {option.label}</label>
     {#if option.note}<p class="note">{option.note}</p>{/if}

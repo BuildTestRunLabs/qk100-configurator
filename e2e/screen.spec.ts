@@ -283,6 +283,66 @@ test("a box unticked for one slot is ticked again for the next", async ({ page }
   }
 });
 
+test("the box counts as it was when Send was clicked, whatever slot is shown next", async ({ page }) => {
+  await show(page, { 0: { raw: white(0), whole: true } });
+  await button(page, "Falling keys").click();
+  await expect(page.getByRole("checkbox", { name: /First save/ })).toBeChecked();
+  await page.evaluate(() => {
+    [...document.querySelectorAll("button")].find((b) => b.textContent === "Send to keyboard")!.click();
+    document.querySelectorAll<HTMLInputElement>("input[name=slot]")[1].click();
+  });
+  await expect(page.getByText("The picture is in slot 1")).toBeVisible();
+  expect(await library(page)).toEqual(["From slot 1.png"]);
+});
+
+test("the file of a slot is unknown until its picture has arrived", async ({ page }) => {
+  const source = () => page.evaluate(() => JSON.parse(localStorage.getItem("sources")!)[0]);
+  await show(page);
+  await button(page, "Hopping key").click();
+  await deliver(page);
+  await expect.poll(source).toBe("own:Hopping key");
+  await button(page, "Falling keys").click();
+  await hang(page);
+  await send(page).click();
+  await expect.poll(source).toBeNull();
+  await end(page, "Stopped. Nothing was changed.");
+  await expect.poll(source).toBe("own:Hopping key");
+  await send(page).click();
+  await expect.poll(source).toBeNull();
+  await end(page);
+  await expect.poll(source).toBe("own:Falling keys");
+});
+
+test("a picture chosen while a slot is being cleared stays chosen", async ({ page }) => {
+  await show(page);
+  await slot(page, "Slot 3").check();
+  await hang(page);
+  await button(page, "Clear slot").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Clear", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).pictures?.length)).toBe(1);
+  await button(page, "Falling keys").click();
+  await expect(button(page, "Falling keys")).toHaveAttribute("aria-pressed", "true");
+  await end(page);
+  await expect(page.getByText("Slot 3 is clear")).toBeVisible();
+  await expect(button(page, "Falling keys")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a file deleted in File Explorer is missed on return to the window", async ({ page }) => {
+  await show(page);
+  await choose(page, frames(2), "sun.gif");
+  await deliver(page);
+  await expect(page.getByText("The picture is in slot 1")).toBeVisible();
+  await button(page, "Falling keys").click();
+  const box = page.getByRole("checkbox", { name: /First save/ });
+  await expect(box).not.toBeChecked();
+  await page.evaluate(() => {
+    (window as any).library = {};
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(box).toBeChecked();
+  await expect(button(page, "sun.gif")).toHaveCount(0);
+});
+
 test("clearing slot 1 leaves it black, and drops the choice", async ({ page }) => {
   await show(page);
   await button(page, "Falling keys").click();
