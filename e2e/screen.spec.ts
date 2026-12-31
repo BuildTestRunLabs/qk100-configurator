@@ -303,7 +303,8 @@ test("the box counts as it was when Send was clicked, whatever slot is shown nex
 });
 
 test("the file of a slot is unknown until its picture has arrived", async ({ page }) => {
-  const source = () => page.evaluate(() => JSON.parse(localStorage.getItem("sources")!)[0]);
+  // Undefined until something is remembered.
+  const source = () => page.evaluate(() => JSON.parse(localStorage.getItem("sources")!)?.[0]);
   await show(page);
   await button(page, "Hopping key").click();
   await deliver(page);

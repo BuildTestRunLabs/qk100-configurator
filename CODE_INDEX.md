@@ -1,6 +1,6 @@
 # QK100 Configurator Code Index
 
-Find functions here before reading source. Update it in the same commit as any function added, renamed, moved or removed.
+Find functions here before reading source. Update it in the same commit as any function added, renamed, moved or removed. `node scripts/index-check.mjs` finds names that are gone and files that are left out.
 
 ## src-tauri/src/protocol.rs
 Packet building and parsing. No I/O.
@@ -14,7 +14,7 @@ Packet building and parsing. No I/O.
 | `picture_request` | Announces a picture |
 | `begin`, `commit`, `finish` | Session control packets |
 | `is_ack`, `is_pending`, `checksum` | Whether a reply accepts the command; the sum a commit reply carries |
-| `parse_device_info` | USB IDs and revision from op `05` |
+| `parse_device_info` | USB IDs and revision from op `05`, as `DeviceInfo` |
 
 ## src-tauri/src/keymap.rs
 Key layers, factory keymap and physical layout. Data files are in `src-tauri/data/`.
@@ -24,7 +24,7 @@ Key layers, factory keymap and physical layout. Data files are in `src-tauri/dat
 | `Layer::from_bytes`, `is_programmed` | Parse a stored layer; whether the keyboard uses it |
 | `Layer::effective` | The stored layer, or the factory one if not programmed |
 | `Layer::with_key` | Copy with one key changed, ready to write |
-| `factory`, `layout` | Bundled factory codes and key shapes |
+| `factory`, `layout` | Bundled factory codes and key shapes (`KeyShape`) |
 
 ## src-tauri/src/lights.rs
 | Symbol | Purpose |
@@ -39,12 +39,13 @@ Finding, opening and talking to a real keyboard.
 | Symbol | Purpose |
 |--------|---------|
 | `Transport`, `LinkError` | What a keyboard link must do, and how it fails |
-| `pick_command_interface` | Accepts only a complete QK100 |
+| `pick_command_interface` | Accepts only a complete QK100 among the interfaces found (`Candidate`) |
 | `keyboard_present` | Whether one is plugged in; sends nothing |
 | `on_bluetooth` | Whether one is connected over Bluetooth, and its battery level; asks Windows only |
 | `HidTransport` | The real USB link; opens the screen interface for the first picture |
 | `vendor_app_running` | Whether QK Config is open |
 | `pc_clock` | Clock packet for the PC's local time |
+| `wide` | Text as Windows functions expect it |
 
 `claim` in `transport.rs` is a named Windows mutex held by the app or `probe`, so only one of them uses the keyboard. `show_running_copy` in `lib.rs` handles a second start.
 
@@ -80,6 +81,7 @@ Transactions with the keyboard.
 |--------|---------|
 | `read_keys` | Read the firmware revision and the four layers, all the window shows |
 | `capture` | Read every section as raw bytes, for a backup |
+| `Backup`, `BackupInfo` | What a file holds; what the list shows |
 | `save`, `load` | JSON file; `load` checks sizes |
 | `write_json` | Writes a whole file or leaves the old one |
 | `list`, `load_named` | Backups offered to the user; only listed names can be loaded |
@@ -89,6 +91,7 @@ Transactions with the keyboard.
 | Symbol | Purpose |
 |--------|---------|
 | `apply` | Back up, change only the edited positions, write, verify |
+| `KeyEdit` | One changed byte: layer, position and code |
 | `ApplyError` | Its text is what the user reads |
 | `LIGHTING`, `SETTINGS` | Layer numbers 4 and 5 in edits and saves |
 | `effective`, `in_effect` | Stored bytes as the keyboard uses them; what an unfinished save may have damaged shows its bytes from before |
@@ -102,7 +105,8 @@ The only owner of the keyboard. Runs on its own thread.
 | `Connection`, `Snapshot` | What the UI is told |
 | `Host` | Access to the PC, faked in tests |
 | `Watched` | The link during a read; ends it when QK Config opens or the cable is pulled |
-| `Worker::tick` | One poll: vendor app, presence, then read |
+| `Worker::tick` | One poll: vendor app, presence on the cable, Bluetooth, then read |
+| `Worker::refresh`, `dismiss` | Ask for a new read; leave the keyboard as it is after an unfinished save |
 | `Worker::apply` | Save edits, report progress, update the snapshot |
 | `Worker::set_clock`, `writable` | Set the clock; the checks before any change |
 | `Worker::upload`, `Worker::stop` | Send a picture and report progress; the flag that ends it |
@@ -122,14 +126,13 @@ Start with Windows, kept only in the registry: `enabled`, `set`, `update_path`.
 `Preferences` (clock sync, tray choices, backups to keep) with `load` and `save`, in `preferences.json`.
 
 ## src-tauri/src/lib.rs
-Tauri setup, the commands, the `state` event, minimising to the tray, and staying alive without a window.
+Started by `main.rs`; `build.rs` is Tauri's build step. Tauri setup, the commands, the `state` event, minimising to the tray, and staying alive without a window.
 
 ## src/lib/keycodes.ts
 | Symbol | Purpose |
 |--------|---------|
 | `label` | Full name of a key code |
 | `legend` | Short text for the key face; always part of the label |
-
 | `groups` | What the picker offers |
 | `codeFromKey` | Browser key name to key code |
 
@@ -156,6 +159,7 @@ Tauri setup, the commands, the `state` event, minimising to the tray, and stayin
 | `LIGHTING`, `SETTINGS`, `EFFECT` to `DATE_ORDER` | Layer numbers and byte positions |
 | `allowed` | Safe values, the same as `lights.rs` |
 | `effects`, `sleepTimes`, `timeFormats`, `dateOrders` | Names shown for the values |
+| `COLOUR` to `SPEED`, `SLEEP`, `TIME_FORMAT` | More byte positions |
 | `sectionsOf` | A snapshot as six lists for the draft |
 | `colourOf`, `colourEdits`, `count` | Colour bytes to and from `#rrggbb`; changes as the user counts them |
 
@@ -168,6 +172,7 @@ The Screen page: four slots, one choice for each, the moving preview, the librar
 ## src/lib/picture.ts
 | Symbol | Purpose |
 |--------|---------|
+| `WIDTH`, `HEIGHT`, `limits`, `FASTEST`, `SLOWEST`, `CLOSEST` | Screen size, frames for each slot, limits of speed and zoom |
 | `sizeOf`, `load` | Type and size before decoding; a file as frames |
 | `first` | First frame of a file, for the library |
 | `shorten`, `pace`, `typingPace`, `duration`, `area` | Frames to keep, their speed, slot 1's speed, time to send, place on the screen |
@@ -202,16 +207,22 @@ The Restore panel: default keys and the list of backups.
 Function search and Record for the selected key; undo, redo, discard and apply; the one kind of pop-up.
 
 ## src/App.svelte
-Window layout, the draft, and the save flow: `pick` and `reset` edit the draft, `apply` asks about `warnings`, `save` sends, `restore` and `restoreBackup` fill the draft, `askToClose` guards the close button, `show` switches pages, `setClockNow` and the effect above it set the clock.
+Window layout, the draft, and the save flow: `pick` and `reset` edit the draft, `apply` asks about `warnings`, `save` sends, `restore` and `restoreBackup` fill the draft, `askToClose` guards the close button, `show` switches pages, `setClockNow` and the effect above it set the clock. `status` and `blocked` hold the texts of the bottom bar; the battery is drawn at the end of the menu. `src/main.ts` starts it.
 
 ## e2e/
-`app.ts` is the stand-in for the Rust side and shared helpers. The `*.spec.ts` files are browser tests, including contrast and overflow checks.
+`app.ts` is the stand-in for the Rust side and shared helpers. The `*.spec.ts` files are browser tests, including contrast and overflow checks. `gif.ts` makes small GIF files for them.
 
 ## scripts/release.ps1
 Builds the release files into `target/release-files`: the app, the installer and their checksums. It takes the user name out of the source paths Rust writes into the app, and stops if the name is still found. Publishes nothing.
 
 ## scripts/licences.mjs
 Writes `THIRD-PARTY-LICENSES.txt` from the packages linked into the app, and stops if one has no licence text. `scripts/licences/` holds the texts that packages leave out.
+
+## scripts/index-check.mjs
+Compares this file with the code.
+
+## .github/
+`workflows/checks.yml` runs all tests and `index-check.mjs` on every push. `dependabot.yml` proposes updates of the actions it uses.
 
 ## src-tauri/windows/hooks.nsh
 Adds to the installer: it asks to exit the app if a copy runs from any folder. Tauri only checks the folder it installs to.
