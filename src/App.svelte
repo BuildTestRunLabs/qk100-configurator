@@ -287,7 +287,7 @@
       case "disconnected":
         return "Disconnected";
       case "bluetooth":
-        return connection.battery === null ? "On Bluetooth" : `On Bluetooth, battery ${connection.battery}%`;
+        return "Keyboard connected over Bluetooth";
       case "vendorAppRunning":
         return "Close QK Config to continue";
       case "reading":
@@ -309,7 +309,7 @@
       case "disconnected":
         return "Plug in the keyboard to apply";
       case "bluetooth":
-        return "Set the keyboard to wired mode to apply";
+        return "Needs wired mode";
       case "vendorAppRunning":
         return "Close QK Config to apply";
       case "reading":
@@ -468,6 +468,17 @@
         {name}
       </button>
     {/each}
+    {#if connection.state === "bluetooth" && connection.battery !== null}
+      <p class="battery">
+        <svg viewBox="0 0 30 16" aria-hidden="true">
+          <rect class="case" x="1" y="1" width="25" height="14" rx="3.5" />
+          <path d="M28 5.5v5" />
+          <rect class="room" x="3.5" y="3.5" width="20" height="9" />
+          <rect class="level" x="3.5" y="3.5" width={connection.battery / 5} height="9" rx="1.5" />
+        </svg>
+        <span><span class="hidden">Battery</span> {connection.battery}%</span>
+      </p>
+    {/if}
   </nav>
 
   <main class={{ scroll: page === "Screen" }}>
@@ -609,7 +620,8 @@
   <footer>
     <span class="dot {connection.state}" aria-hidden="true"></span>
     <span role="status">{status}</span>
-    {#if snapshot && connection.state !== "ready" && connection.state !== "applying" && connection.state !== "uploading"}<span class="note">Showing the last read{connection.state === "bluetooth" ? ". Set the keyboard to wired mode to change it" : ""}</span>{/if}
+    {#if snapshot && connection.state === "bluetooth"}{#if !changes.length}<span class="note">View only until wired</span>{/if}
+    {:else if snapshot && connection.state !== "ready" && connection.state !== "applying" && connection.state !== "uploading"}<span class="note">Showing the last read</span>{/if}
     {#if snapshot && !snapshot.writable}<span class="note">View only: this app supports firmware 1.27</span>{/if}
     {#if connection.state === "uploading"}
       {const { done, total } = $derived(connection)}
@@ -734,6 +746,26 @@
   }
   nav button:disabled {
     color: var(--muted);
+  }
+  .battery {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: auto 12px 0;
+  }
+  .battery svg {
+    width: 30px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+  }
+  .battery .room {
+    stroke: none;
+  }
+  .battery .level {
+    fill: currentColor;
+    stroke: none;
   }
   main {
     display: flex;

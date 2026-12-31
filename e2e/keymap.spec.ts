@@ -50,9 +50,17 @@ test("says when the keyboard is on Bluetooth, with its battery level", async ({ 
   const bluetooth = (battery: number | null) => ({ connection: { state: "bluetooth", battery }, snapshot: null });
   await open(page, bluetooth(80));
   await expect(page.getByText("The QK100 is connected over Bluetooth. To change it, plug in its USB cable and set the keyboard to wired mode.")).toBeVisible();
-  await expect(page.getByText("On Bluetooth, battery 80%")).toBeVisible();
+  await expect(page.getByText("Keyboard connected over Bluetooth", { exact: true })).toBeVisible();
+  const battery = page.getByRole("navigation").getByText("Battery 80%");
+  await expect(battery).toBeVisible();
+  // The icon is as full as the battery.
+  const width = (selector: string) => page.locator(selector).evaluate((e) => e.getBoundingClientRect().width);
+  expect((await width(".battery .level")) / (await width(".battery .room"))).toBeCloseTo(0.8, 1);
   await push(page, bluetooth(null));
-  await expect(page.getByText("On Bluetooth", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Battery/)).toHaveCount(0);
+  await expect(page.getByText("Keyboard connected over Bluetooth", { exact: true })).toBeVisible();
+  await push(page, ready);
+  await expect(page.getByText(/^Battery/)).toHaveCount(0);
 });
 
 test("on Bluetooth the last read stays, and nothing can be sent", async ({ page }) => {
@@ -60,11 +68,18 @@ test("on Bluetooth the last read stays, and nothing can be sent", async ({ page 
   await open(page, ready);
   await page.getByRole("button", { name: "Q, Q", exact: true }).click();
   await page.getByRole("button", { name: "Esc", exact: true }).click();
+  const height = async () => (await page.locator("footer").boundingBox())!.height;
+  const onCable = await height();
   await push(page, { connection: { state: "bluetooth", battery: 100 }, snapshot });
-  await expect(page.getByText("Showing the last read. Set the keyboard to wired mode to change it")).toBeVisible();
+  await expect(page.getByText("Needs wired mode")).toBeVisible();
   await expect(keys(page)).toHaveCount(99);
   await expect(page.getByRole("button", { name: "Apply" })).toBeDisabled();
   expect(await overflow(page)).toEqual(fits);
+  expect(await height()).toBe(onCable);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("View only until wired")).toBeVisible();
+  expect(await height()).toBe(onCable);
+  expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
 });
 
 test("asks to close QK Config", async ({ page }) => {

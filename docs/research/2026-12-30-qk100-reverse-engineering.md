@@ -185,5 +185,6 @@ Added 2026-12-31, from the firmware and QK Config's upload routine (`43A2F6`). `
 | What it offers there | Keyboard, media, system and mouse collections only. The interfaces for commands (`FF13`) and pictures (`FF68`) are missing, so the app's way of configuring does not work | O |
 | Cable while in Bluetooth mode | Windows shows no USB device, even with the cable in (the user reported it plugged in) | O |
 | Battery | A gauge chip gives the level: `FC40` reads its registers 4 and 5 and scales them to 0 to 100. `0476` refreshes it from its timer, and `3CD6` sends it to the wireless chip as message `A7` | I |
+| Other battery values | The firmware also reads the voltage (`F958`) and what looks like the temperature (`F930`), and keeps both to itself. It reads no cycle count or battery health. No command was found that returns any battery value over the cable | I |
 | Battery in Windows | Property `{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2` of the `BTHLE` device. It read 100. Another value has not been seen yet | O |
 | Connected or not | Property `{83DA6326-97A6-4088-9453-A1923F573B29} 15` of the same device. Its value while the keyboard sleeps or is off has not been seen yet | O |
