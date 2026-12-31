@@ -1,0 +1,7 @@
+# Security updates for npm and Cargo come on their own, from the repository's settings.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
