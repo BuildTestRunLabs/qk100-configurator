@@ -36,6 +36,9 @@ impl Host for ThisPc {
     fn present(&self) -> bool {
         transport::keyboard_present()
     }
+    fn off_cable(&self) -> Connection {
+        transport::on_bluetooth().map_or(Connection::Disconnected, |battery| Connection::Bluetooth { battery })
+    }
     fn clock(&self) -> protocol::Payload {
         transport::pc_clock()
     }
@@ -484,6 +487,8 @@ mod tests {
         let later = Snapshot { lighting: Some(vec![4]), lighting_saved: true, settings: Some(vec![5]), ..snapshot.clone() };
         let states = [
             AppState { connection: Connection::Disconnected, snapshot: None },
+            AppState { connection: Connection::Bluetooth { battery: Some(80) }, snapshot: None },
+            AppState { connection: Connection::Bluetooth { battery: None }, snapshot: None },
             AppState { connection: Connection::VendorAppRunning, snapshot: None },
             AppState { connection: Connection::Reading, snapshot: None },
             AppState { connection: Connection::Ready, snapshot: Some(snapshot) },

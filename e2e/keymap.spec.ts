@@ -46,6 +46,27 @@ test("says what to do when there is no keyboard yet", async ({ page }) => {
   await expect(page.getByText("Plug in the QK100 with its USB cable")).toBeVisible();
 });
 
+test("says when the keyboard is on Bluetooth, with its battery level", async ({ page }) => {
+  const bluetooth = (battery: number | null) => ({ connection: { state: "bluetooth", battery }, snapshot: null });
+  await open(page, bluetooth(80));
+  await expect(page.getByText("The QK100 is connected over Bluetooth. To change it, plug in its USB cable and set the keyboard to wired mode.")).toBeVisible();
+  await expect(page.getByText("On Bluetooth, battery 80%")).toBeVisible();
+  await push(page, bluetooth(null));
+  await expect(page.getByText("On Bluetooth", { exact: true })).toBeVisible();
+});
+
+test("on Bluetooth the last read stays, and nothing can be sent", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 720 });
+  await open(page, ready);
+  await page.getByRole("button", { name: "Q, Q", exact: true }).click();
+  await page.getByRole("button", { name: "Esc", exact: true }).click();
+  await push(page, { connection: { state: "bluetooth", battery: 100 }, snapshot });
+  await expect(page.getByText("Showing the last read. Set the keyboard to wired mode to change it")).toBeVisible();
+  await expect(keys(page)).toHaveCount(99);
+  await expect(page.getByRole("button", { name: "Apply" })).toBeDisabled();
+  expect(await overflow(page)).toEqual(fits);
+});
+
 test("asks to close QK Config", async ({ page }) => {
   await open(page, { connection: { state: "vendorAppRunning" }, snapshot: null });
   await expect(page.getByText("Close QK Config to continue")).toBeVisible();

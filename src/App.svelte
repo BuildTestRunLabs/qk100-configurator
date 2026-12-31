@@ -286,6 +286,8 @@
     switch (connection.state) {
       case "disconnected":
         return "Disconnected";
+      case "bluetooth":
+        return connection.battery === null ? "On Bluetooth" : `On Bluetooth, battery ${connection.battery}%`;
       case "vendorAppRunning":
         return "Close QK Config to continue";
       case "reading":
@@ -306,6 +308,8 @@
     switch (connection.state) {
       case "disconnected":
         return "Plug in the keyboard to apply";
+      case "bluetooth":
+        return "Set the keyboard to wired mode to apply";
       case "vendorAppRunning":
         return "Close QK Config to apply";
       case "reading":
@@ -566,7 +570,9 @@
       <h2>{page}</h2>
       <p class="empty">
         {connection.state === "disconnected"
-          ? "Plug in the QK100 with its USB cable."
+          ? "Plug in the QK100 with its USB cable, and set it to wired mode."
+          : connection.state === "bluetooth"
+          ? "The QK100 is connected over Bluetooth. To change it, plug in its USB cable and set the keyboard to wired mode."
           : "Your keys appear here once the keyboard has been read."}
       </p>
     {/if}
@@ -603,7 +609,7 @@
   <footer>
     <span class="dot {connection.state}" aria-hidden="true"></span>
     <span role="status">{status}</span>
-    {#if snapshot && connection.state !== "ready" && connection.state !== "applying" && connection.state !== "uploading"}<span class="note">Showing the last read</span>{/if}
+    {#if snapshot && connection.state !== "ready" && connection.state !== "applying" && connection.state !== "uploading"}<span class="note">Showing the last read{connection.state === "bluetooth" ? ". Set the keyboard to wired mode to change it" : ""}</span>{/if}
     {#if snapshot && !snapshot.writable}<span class="note">View only: this app supports firmware 1.27</span>{/if}
     {#if connection.state === "uploading"}
       {const { done, total } = $derived(connection)}

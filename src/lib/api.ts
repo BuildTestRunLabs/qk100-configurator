@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 
 export type Connection =
   | { state: "disconnected" | "vendorAppRunning" | "reading" | "ready" }
+  | { state: "bluetooth"; battery: number | null }
   | { state: "applying" | "uploading"; done: number; total: number }
   | { state: "failed"; message: string };
 

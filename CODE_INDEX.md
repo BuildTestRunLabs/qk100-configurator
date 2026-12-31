@@ -41,6 +41,7 @@ Finding, opening and talking to a real keyboard.
 | `Transport`, `LinkError` | What a keyboard link must do, and how it fails |
 | `pick_command_interface` | Accepts only a complete QK100 |
 | `keyboard_present` | Whether one is plugged in; sends nothing |
+| `on_bluetooth` | Whether one is connected over Bluetooth, and its battery level; asks Windows only |
 | `HidTransport` | The real USB link; opens the screen interface for the first picture |
 | `vendor_app_running` | Whether QK Config is open |
 | `pc_clock` | Clock packet for the PC's local time |

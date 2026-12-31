@@ -20,7 +20,7 @@ Replace QK Config 1.7.3.2 for one keyboard, the QK100 tri-mode. QK Config works 
 
 - Firmware flashing. A failed flash could disable the keyboard. The device already reports revision 1.27, the latest version supplied. The vendor's updater remains the tool for this.
 - Other QK models. They share USB ID `05AC:024F` but have different layouts.
-- Configuration over Bluetooth or 2.4 GHz. The app needs the USB cable.
+- Configuration over Bluetooth or 2.4 GHz. The app needs the USB cable. It does say when the keyboard is on Bluetooth, with its battery level, from what Windows reports.
 - Per-key colour and the music visualiser. QK Config's `device.xml` disables them for the QK100 (`userlightmode`, `customlight` and `music` are all 0), and nothing in its firmware uses the stored per-key colours.
 - Vendor update checks, accounts, telemetry, or any network access.
 

@@ -17,7 +17,7 @@ Change what your keys do, set the light bar, put your own pictures on the small 
 |---|---|
 | Keyboard | QK100 tri-mode, the one with the small screen |
 | Firmware | 1.27. With any other version the app shows your keys but will not change anything |
-| Connection | The USB cable. Your saved changes stay on the keyboard, but the app cannot connect over Bluetooth or 2.4 GHz |
+| Connection | The USB cable. Your saved changes stay on the keyboard, but the app cannot change anything over Bluetooth or 2.4 GHz. Over Bluetooth it shows the battery level |
 | PC | Windows 11, 64-bit. Windows 10 is not supported |
 
 ## How it works
@@ -139,6 +139,7 @@ The app is a single file, `src-tauri\target\release\qk100-configurator.exe`. Put
 | Problem | Try this |
 |---|---|
 | "Plug in the QK100 with its USB cable" | Use the cable, and set the keyboard to wired mode |
+| "The QK100 is connected over Bluetooth" | Set the keyboard to wired mode. In Bluetooth mode the PC cannot see it over the cable |
 | "Close QK Config to continue" | Close QK Config, also from the tray. Two apps must not talk to the keyboard at once |
 | You can look but not change | Your firmware is not 1.27 |
 | A key does the wrong thing | Open **Restore**, pick a backup or **Restore default keys**, then press **Apply** |

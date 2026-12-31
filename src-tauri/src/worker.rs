@@ -33,6 +33,8 @@ const POLL: Duration = Duration::from_secs(1);
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum Connection {
     Disconnected,
+    /// Not on the cable, so it cannot be read. The battery level is in percent, if Windows knows it.
+    Bluetooth { battery: Option<u8> },
     VendorAppRunning,
     Reading,
     Ready,
@@ -72,6 +74,8 @@ pub struct Snapshot {
 pub trait Host: Send + Sync {
     fn vendor_app_running(&self) -> bool;
     fn present(&self) -> bool;
+    /// `Bluetooth` or `Disconnected`, for a keyboard that is not present.
+    fn off_cable(&self) -> Connection;
     fn open(&self) -> Result<Box<dyn Transport>, LinkError>;
     /// The clock packet for the present time.
     fn clock(&self) -> Payload;
@@ -167,7 +171,7 @@ impl<H: Host> Worker<H> {
         let next = if self.host.vendor_app_running() {
             Connection::VendorAppRunning
         } else if !self.host.present() {
-            Connection::Disconnected
+            self.host.off_cable()
         } else {
             match self.connection {
                 Connection::Reading => self.read(),
@@ -372,7 +376,7 @@ impl<H: Host> Worker<H> {
         } else {
             self.reread_due = None;
         }
-        if self.connection == Connection::Disconnected {
+        if matches!(self.connection, Connection::Disconnected | Connection::Bluetooth { .. }) {
             self.clock_due = None;
         }
         let ready = self.connection == Connection::Ready && !self.late && !self.reread;
@@ -449,6 +453,8 @@ mod tests {
     struct World {
         vendor_app: bool,
         plugged_in: bool,
+        /// Connected over Bluetooth, with this battery level.
+        bluetooth: Option<u8>,
         opens: u32,
         fault_after: Option<u32>,
         revision: Option<u16>,
@@ -519,6 +525,9 @@ mod tests {
         }
         fn present(&self) -> bool {
             self.0.lock().unwrap().plugged_in
+        }
+        fn off_cable(&self) -> Connection {
+            self.0.lock().unwrap().bluetooth.map_or(Connection::Disconnected, |b| Connection::Bluetooth { battery: Some(b) })
         }
         fn open(&self) -> Result<Box<dyn Transport>, LinkError> {
             let mut w = self.0.lock().unwrap();
@@ -602,6 +611,37 @@ mod tests {
         host.0.lock().unwrap().plugged_in = false;
         w.refresh();
         assert_eq!(w.tick(), Some(Connection::Disconnected));
+    }
+
+    #[test]
+    fn a_keyboard_on_bluetooth_is_shown_and_left_alone() {
+        let host = FakeHost::default();
+        let mut w = Worker::new(host.clone(), folder(), Preferences::default());
+        host.0.lock().unwrap().bluetooth = Some(80);
+        assert_eq!(w.tick(), Some(Connection::Bluetooth { battery: Some(80) }));
+        assert_eq!(w.tick(), None);
+        host.0.lock().unwrap().bluetooth = Some(79);
+        assert_eq!(w.tick(), Some(Connection::Bluetooth { battery: Some(79) }));
+        assert_eq!(host.0.lock().unwrap().opens, 0);
+        host.0.lock().unwrap().plugged_in = true;
+        assert_eq!(settle(&mut w), Connection::Ready);
+    }
+
+    #[test]
+    fn a_kept_clock_is_set_again_after_bluetooth() {
+        let (host, mut w) = plugged_in();
+        let start = Instant::now();
+        settle(&mut w);
+        assert_eq!(synced(&host, &mut w, start), 1);
+        {
+            let mut world = host.0.lock().unwrap();
+            (world.plugged_in, world.bluetooth) = (false, Some(80));
+        }
+        settle(&mut w);
+        assert_eq!(synced(&host, &mut w, start), 0);
+        host.0.lock().unwrap().plugged_in = true;
+        settle(&mut w);
+        assert_eq!(synced(&host, &mut w, start), 1);
     }
 
     #[test]

@@ -3,6 +3,8 @@ import type { AppState } from "./api";
 // Compared with the Rust side by the test in src-tauri/src/lib.rs.
 export const states: AppState[] = [
   { "connection": { "state": "disconnected" }, "snapshot": null },
+  { "connection": { "state": "bluetooth", "battery": 80 }, "snapshot": null },
+  { "connection": { "state": "bluetooth", "battery": null }, "snapshot": null },
   { "connection": { "state": "vendorAppRunning" }, "snapshot": null },
   { "connection": { "state": "reading" }, "snapshot": null },
   {

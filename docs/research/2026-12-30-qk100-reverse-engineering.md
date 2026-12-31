@@ -176,3 +176,14 @@ Added 2026-12-31, from the firmware and QK Config's upload routine (`43A2F6`). `
 | Reading pictures back | No command for it was found | I |
 | QK Config's own pictures | `led\qk100\0.gif`: 40 frames, 40 ms. `1.gif`: 94 frames, 20 ms, so it plays at 50 ms. Both 135 x 240 | O |
 | Slots in QK Config | Its data file lists two layers for the QK100, with those two pictures | O |
+
+## Bluetooth and battery, 2026-12-31
+
+| Topic | Finding | Tag |
+|---|---|---|
+| Name over Bluetooth | `QK100 BT`, Bluetooth LE, with the same USB ID as on the cable | O |
+| What it offers there | Keyboard, media, system and mouse collections only. The interfaces for commands (`FF13`) and pictures (`FF68`) are missing, so the app's way of configuring does not work | O |
+| Cable while in Bluetooth mode | Windows shows no USB device, even with the cable in (the user reported it plugged in) | O |
+| Battery | A gauge chip gives the level: `FC40` reads its registers 4 and 5 and scales them to 0 to 100. `0476` refreshes it from its timer, and `3CD6` sends it to the wireless chip as message `A7` | I |
+| Battery in Windows | Property `{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2` of the `BTHLE` device. It read 100. Another value has not been seen yet | O |
+| Connected or not | Property `{83DA6326-97A6-4088-9453-A1923F573B29} 15` of the same device. Its value while the keyboard sleeps or is off has not been seen yet | O |

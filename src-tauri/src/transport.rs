@@ -11,6 +11,7 @@ use crate::screen::CHUNK;
 const VID: u16 = 0x05AC;
 const PID: u16 = 0x024F;
 const PRODUCT: &str = "QK100";
+const BLUETOOTH_NAME: &str = "QK100 BT";
 /// Usage page and usage of the interface that takes commands.
 const COMMANDS: (u16, u16) = (0xFF13, 0x01);
 /// Longest wait for the keyboard to store one chunk of a picture.
@@ -74,6 +75,47 @@ fn list(api: &HidApi) -> Vec<Candidate> {
 /// Whether a QK100 is plugged in. Sends nothing to it.
 pub fn keyboard_present() -> bool {
     HidApi::new().is_ok_and(|api| pick_command_interface(&list(&api)).is_some())
+}
+
+/// Whether a QK100 is connected over Bluetooth, and its battery level in percent if known.
+/// Asks Windows only, and sends nothing to the keyboard.
+pub fn on_bluetooth() -> Option<Option<u8>> {
+    use windows_sys::Win32::Devices::DeviceAndDriverInstallation::*;
+    use windows_sys::Win32::Devices::Properties::DEVPKEY_NAME;
+    use windows_sys::Win32::Foundation::DEVPROPKEY;
+    use windows_sys::core::GUID;
+
+    // Windows keeps a paired keyboard in its list, so being there does not mean it is connected.
+    const CONNECTED: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x83da6326_97a6_4088_9453_a1923f573b29), pid: 15 };
+    const BATTERY: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5), pid: 2 };
+
+    let property = |device: u32, key: &DEVPROPKEY| {
+        let (mut kind, mut data, mut size) = (0, [0u8; 128], 128);
+        // SAFETY: `size` is the length of `data`, and the call writes no more than that.
+        let result = unsafe { CM_Get_DevNode_PropertyW(device, key, &mut kind, data.as_mut_ptr(), &mut size, 0) };
+        (result == CR_SUCCESS).then(|| data[..size as usize].to_vec())
+    };
+
+    let (kind, flags) = (wide("BTHLE"), CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT);
+    let mut size = 0;
+    // SAFETY: the filter is NUL-terminated and outlives the call.
+    if unsafe { CM_Get_Device_ID_List_SizeW(&mut size, kind.as_ptr(), flags) } != CR_SUCCESS {
+        return None;
+    }
+    let mut ids = vec![0u16; size as usize];
+    // SAFETY: as above, and `size` is the length of `ids`.
+    if unsafe { CM_Get_Device_ID_ListW(kind.as_ptr(), ids.as_mut_ptr(), size, flags) } != CR_SUCCESS {
+        return None;
+    }
+    let name: Vec<u8> = wide(BLUETOOTH_NAME).into_iter().flat_map(u16::to_le_bytes).collect();
+    // Each ID keeps its closing NUL.
+    ids.split_inclusive(|c| *c == 0).filter(|id| id.len() > 1).find_map(|id| {
+        let mut device = 0;
+        // SAFETY: the ID is NUL-terminated and outlives the call.
+        let found = unsafe { CM_Locate_DevNodeW(&mut device, id.as_ptr(), CM_LOCATE_DEVNODE_NORMAL) } == CR_SUCCESS;
+        let connected = found && property(device, &DEVPKEY_NAME)? == name && property(device, &CONNECTED)? != [0];
+        connected.then(|| property(device, &BATTERY).and_then(|level| level.first().copied()))
+    })
 }
 
 pub struct HidTransport {
