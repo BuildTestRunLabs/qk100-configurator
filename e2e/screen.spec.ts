@@ -13,14 +13,17 @@ const choose = (page: Page, bytes: number[], name = "sunset.gif") =>
   page.locator("input[type=file]").setInputFiles({ name, mimeType: "image/gif", buffer: Buffer.from(bytes) });
 /** `count` frames of one pixel, red then green in turn. */
 const frames = (count: number, delay = 5) => gif(1, 1, Array.from({ length: count }, (_, i) => ({ w: 1, h: 1, pixels: [1 + (i % 2)] })), delay);
-/** Slot, frames, first delay, length and first pixel of the last picture sent. */
+/** Slot, frames, first delay, length and first pixel of the last picture sent. Undefined if there is none yet. */
 const sent = (page: Page) =>
   page.evaluate(() => {
-    const raw: Uint8Array = (window as any).pictures.at(-1);
-    return { slot: raw[0], frames: raw[1], delay: raw[2], length: raw.length, pixel: [...raw.slice(2 + raw[1], 4 + raw[1])] };
+    const raw: Uint8Array | undefined = (window as any).pictures.at(-1);
+    return raw && { slot: raw[0], frames: raw[1], delay: raw[2], length: raw.length, pixel: [...raw.slice(2 + raw[1], 4 + raw[1])] };
   });
 const hang = (page: Page) => page.evaluate(() => void ((window as any).sendMode = "hang"));
-const end = (page: Page, failure?: string) => page.evaluate((f) => (window as any).endUpload(f), failure);
+const end = async (page: Page, failure?: string) => {
+  await page.waitForFunction(() => (window as any).endUpload);
+  await page.evaluate((f) => (window as any).endUpload(f), failure);
+};
 const send = (page: Page) => button(page, "Send to keyboard");
 /** Sends, also to a slot of which the app has no copy. */
 async function deliver(page: Page) {

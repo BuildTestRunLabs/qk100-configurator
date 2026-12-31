@@ -2,30 +2,31 @@
 
 ## Report a problem
 
-Please report security problems privately: open [Report a vulnerability](https://github.com/BuildTestRunLabs/qk100-configurator/security/advisories/new) on GitHub. Do not open a public issue for them.
+Please report security problems in private: [Report a vulnerability](https://github.com/BuildTestRunLabs/qk100-configurator/security/advisories/new). Do not open a public issue.
 
-Say which version you use, what happens, and how to repeat it. Do not send backups or screenshots that show anything private.
-
-This is a free project run in spare time, so there is no promised response time. Fixes go into a new release, and the release notes say what was fixed.
+Say which version you use, what happens, and how to repeat it. This is a free project run in spare time, so a reply can take a while. Fixes come in a new release.
 
 ## Supported versions
 
-Only the [latest release](https://github.com/BuildTestRunLabs/qk100-configurator/releases/latest) gets fixes.
+Only the [latest release](https://github.com/BuildTestRunLabs/qk100-configurator/releases/latest).
 
-## What the app can do on your PC
+## What the app does
 
-| Area | What it does |
-|---|---|
-| Internet | None. No account, no tracking, no update check |
-| Rights | Runs and installs as your Windows user, without administrator rights |
-| Keyboard | Sends only the commands listed in the [design](docs/superpowers/specs/2026-12-30-qk100-configurator-design.md). It never changes the firmware |
-| Files | Keeps backups, pictures and choices in its two folders, listed in the [README](README.md#get-the-app) |
-| Start with Windows | Only if you turn it on |
+- It has no internet access, no account and no tracking.
+- It runs as your Windows user, without administrator rights.
+- It never changes the keyboard's firmware.
+- It keeps its files in the two folders listed in the [README](README.md#get-the-app).
 
-The installer downloads WebView2 from Microsoft if your PC does not have it. WebView2 is Microsoft's own component and follows Microsoft's rules.
+The installer downloads Microsoft's WebView2 if your PC does not have it.
 
 ## Check your download
 
-The app is not signed. Each release has a `SHA256SUMS.txt`, and its notes explain how to compare it with your download. Get the app only from this repository's releases.
+Get the app only from [this repository's releases](https://github.com/BuildTestRunLabs/qk100-configurator/releases). It is not signed for Windows, so compare it with `SHA256SUMS.txt`, as the release notes explain.
 
-A matching checksum shows that the file is the one published here. It does not prove how the file was built. If you want to be sure of that, [build it yourself](README.md#build-it-yourself).
+Releases after 0.2.0 are built by GitHub from the public code, with signed proof of that. To check it, use the [GitHub CLI](https://cli.github.com):
+
+```powershell
+gh attestation verify .\qk100-configurator-<version>-setup.exe --repo BuildTestRunLabs/qk100-configurator
+```
+
+Earlier releases were built on the developer's PC and have checksums only.

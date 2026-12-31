@@ -63,7 +63,8 @@ cargo test --manifest-path src-tauri/Cargo.toml keymap # one module
 npm test                                               # UI unit tests
 npm run e2e                                            # UI browser tests
 node scripts/index-check.mjs                           # CODE_INDEX.md against the code; run before each commit
-pwsh scripts/release.ps1                               # release files in target/release-files; use this, not a plain build, for anything shared
+pwsh scripts/release.ps1                               # release files in target/release-files; use this, not a plain build, for anything shared by hand
+gh workflow run release.yml -f draft=true              # a real release: GitHub builds and signs main, and leaves a draft; publish only when the user says so
 cargo run --manifest-path src-tauri/Cargo.toml --example probe -- read    # read the real keyboard
 cargo run --manifest-path src-tauri/Cargo.toml --example probe -- backup  # save it under hardware/backups
 ```

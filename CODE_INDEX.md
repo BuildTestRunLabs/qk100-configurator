@@ -222,7 +222,7 @@ Writes `THIRD-PARTY-LICENSES.txt` from the packages linked into the app, and sto
 Compares this file with the code.
 
 ## .github/
-`workflows/checks.yml` runs all tests and `index-check.mjs` on every push. `dependabot.yml` proposes updates of the actions it uses.
+`workflows/checks.yml` runs all tests and `index-check.mjs` on every push. `workflows/release.yml` is started by hand: it builds the release files with `scripts/release.ps1`, and if asked signs them and makes a draft release. `dependabot.yml` proposes updates of the actions it uses.
 
 ## src-tauri/windows/hooks.nsh
 Adds to the installer: it asks to exit the app if a copy runs from any folder. Tauri only checks the folder it installs to.

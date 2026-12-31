@@ -31,6 +31,7 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
       const w = window as any;
       w.calls = [];
       w.saves = [];
+      w.pictures = [];
       w.saveMode = "ok";
       w.unfinished = null;
       w.current = structuredClone(state);
@@ -67,11 +68,12 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
         },
         open_pictures: () => {},
         send_picture: async (raw: Uint8Array) => {
-          w.pictures = [...(w.pictures ?? []), raw];
+          w.pictures.push(raw);
           const uploading = (done: number) => w.push({ connection: { state: "uploading", done, total: 200 }, snapshot: w.current.snapshot });
           uploading(0);
           w.uploading = uploading;
           const failure = w.sendMode === "hang" ? await new Promise<string | undefined>((done) => (w.endUpload = done)) : undefined;
+          w.endUpload = null;
           if (!failure?.includes("Nothing was changed")) w.kept = { ...w.kept, [raw[0]]: { raw: [...raw], whole: !failure } };
           w.push({ connection: { state: "ready" }, snapshot: w.current.snapshot });
           if (failure) throw failure;

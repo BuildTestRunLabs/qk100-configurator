@@ -87,7 +87,7 @@ Change what your keys do, set the light bar, put your own pictures on the small 
 - It warns you before a change that could leave you without a key you need.
 - It never changes the keyboard's firmware.
 - It has no account, no tracking and no internet access.
-- [SECURITY.md](SECURITY.md) lists what the app can do on your PC, and how to report a security problem privately.
+- [SECURITY.md](SECURITY.md) says how to check your download and report a security problem in private.
 
 ## What it cannot do
 
