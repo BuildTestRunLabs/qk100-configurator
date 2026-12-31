@@ -418,6 +418,7 @@ mod tests {
             AppState { connection: Connection::Ready, snapshot: Some(snapshot) },
             AppState { connection: Connection::Ready, snapshot: Some(later) },
             AppState { connection: Connection::Applying { done: 1, total: 2 }, snapshot: None },
+            AppState { connection: Connection::Uploading { done: 3, total: 32 }, snapshot: None },
             AppState { connection: Connection::Failed { message: "Why.".into() }, snapshot: None },
         ];
         let file = include_str!("../../src/lib/state.fixture.ts");

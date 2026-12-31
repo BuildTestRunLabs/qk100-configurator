@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 
 export type Connection =
   | { state: "disconnected" | "vendorAppRunning" | "reading" | "ready" }
-  | { state: "applying"; done: number; total: number }
+  | { state: "applying" | "uploading"; done: number; total: number }
   | { state: "failed"; message: string };
 
 export interface KeyEdit {
@@ -62,6 +62,19 @@ export const loadBackup = (file: string) => invoke<number[][]>("load_backup", { 
 export const getUnfinished = () => invoke<KeyEdit[] | null>("get_unfinished");
 /** Sets the keyboard's clock to this PC's time. Rejects with the reason as text. */
 export const setClock = () => invoke<void>("set_clock");
+/** Resolves once the picture is on the keyboard; rejects with the reason as text. `raw` comes from `pack`. */
+export const sendPicture = (raw: Uint8Array) => invoke<void>("send_picture", raw);
+export const stopPicture = () => invoke<void>("stop_picture");
+export interface Kept {
+  raw: Uint8Array;
+  /** Whether all of it arrived. */
+  whole: boolean;
+}
+/** The picture last sent from this PC. */
+export async function keptPicture(slot: number): Promise<Kept | null> {
+  const reply = new Uint8Array(await invoke<ArrayBuffer>("kept_picture", { slot }));
+  return reply.length ? { raw: reply.subarray(1), whole: reply[0] === 1 } : null;
+}
 /** Choices about the app itself. */
 export interface Preferences {
   /** Set the keyboard's clock on connecting and every hour. */

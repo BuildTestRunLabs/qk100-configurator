@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { area, pack, pace, shorten, sizeOf, toPixels } from "./picture";
+import { area, fromPixels, pack, pace, shorten, sizeOf, toPixels } from "./picture";
 
 test("a long picture loses its end, or frames all along", () => {
   expect(shorten(5, 3, "end")).toEqual([0, 1, 2]);
@@ -17,6 +17,7 @@ test("fit shows everything, fill leaves no border", () => {
 test("pixels are RGB565, low byte first", () => {
   const rgba = new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]);
   expect([...toPixels(rgba)]).toEqual([0x00, 0xf8, 0xe0, 0x07, 0x1f, 0x00, 0xff, 0xff]);
+  expect([...fromPixels(toPixels(rgba))]).toEqual([...rgba]);
 });
 
 test("delays are sent in units of 2 ms, within what the keyboard plays", () => {

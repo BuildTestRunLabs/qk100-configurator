@@ -30,5 +30,6 @@ export const states: AppState[] = [
     }
   },
   { "connection": { "state": "applying", "done": 1, "total": 2 }, "snapshot": null },
+  { "connection": { "state": "uploading", "done": 3, "total": 32 }, "snapshot": null },
   { "connection": { "state": "failed", "message": "Why." }, "snapshot": null }
 ];

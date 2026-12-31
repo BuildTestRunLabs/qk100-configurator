@@ -137,6 +137,19 @@ export function toPixels(rgba: Uint8ClampedArray): Uint8Array {
   return out;
 }
 
+/** The reverse of `toPixels`, as far as the lost bits allow. */
+export function fromPixels(pixels: Uint8Array): Uint8ClampedArray<ArrayBuffer> {
+  const out = new Uint8ClampedArray(pixels.length * 2);
+  for (let i = 0, o = 0; i < pixels.length; i += 2) {
+    const colour = pixels[i] | (pixels[i + 1] << 8);
+    out[o++] = ((colour >> 11) * 255) / 31;
+    out[o++] = (((colour >> 5) & 63) * 255) / 63;
+    out[o++] = ((colour & 31) * 255) / 31;
+    out[o++] = 255;
+  }
+  return out;
+}
+
 /** What `send_picture` takes: slot, number of frames, their delays, the frames. `delays` are in ms. */
 export function pack(slot: number, delays: number[], frames: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(2 + delays.length + frames.reduce((sum, f) => sum + f.length, 0));

@@ -16,10 +16,12 @@
     pageAlive,
     quit,
     refresh,
+    sendPicture,
     setClock,
     setPreferences,
     setStartWithWindows,
     showWindow,
+    stopPicture,
     takeNotice,
     watchState,
     watchTray,
@@ -43,13 +45,14 @@
   import KeyPicker from "./lib/KeyPicker.svelte";
   import KeyTest from "./lib/KeyTest.svelte";
   import LightBar from "./lib/LightBar.svelte";
+  import Screen from "./lib/Screen.svelte";
   import Settings from "./lib/Settings.svelte";
 
   const pages = [
     { name: "Keys", ready: true },
     { name: "Light bar", ready: true },
     { name: "Macros", ready: false },
-    { name: "Screen", ready: false },
+    { name: "Screen", ready: true },
     { name: "Settings", ready: true },
   ];
   const mediaOptions: { mode: MediaMode; name: string; about: string }[] = [
@@ -80,7 +83,11 @@
   let options = $state.raw<Options | null>(null);
   /** For the Settings page. */
   let backups = $state.raw<BackupInfo[] | null>(null);
-  /** The user closed the window during a save. */
+  /** A picture is on its way to the keyboard. */
+  let sending = $state(false);
+  /** The Screen page stays once opened, with the picture chosen there. */
+  let screenOpened = $state(false);
+  /** The user closed the window during a save or an upload. */
   let closing = false;
   let settingClock = false;
   /** Changes a save did not finish. */
@@ -121,11 +128,26 @@
 
   /** Unsaved changes and results still to come live in this page, so it is only let go of without any. */
   function toTray() {
-    if (saving || settingClock || changes.length) appWindow.hide();
+    if (saving || sending || settingClock || changes.length) appWindow.hide();
     else closeWindow();
   }
 
   function exit() {
+    if (sending) {
+      showWindow();
+      question = {
+        title: "Stop sending the picture?",
+        lines: ["It will be incomplete on the keyboard."],
+        action: "Stop and close",
+        onaction: () => {
+          // It may have ended while this was open.
+          if (!sending) return exit();
+          closing = true;
+          stopPicture();
+        },
+      };
+      return;
+    }
     const action = closeAction(saving, changes.length > 0);
     if (action === "close") return quit();
     if (action === "ask") return askToClose();
@@ -209,6 +231,27 @@
     leave();
   }
 
+  /** Returns whether all of the picture arrived. */
+  async function send(raw: Uint8Array) {
+    sending = true;
+    message = null;
+    try {
+      await sendPicture(raw);
+      message = { text: `Picture ${raw[0] + 1} is on the keyboard`, failed: false };
+      return true;
+    } catch (reason) {
+      message = { text: String(reason), failed: true };
+      if (!closing) surface();
+      return false;
+    } finally {
+      sending = false;
+      if (closing) {
+        closing = false;
+        exit();
+      } else leave();
+    }
+  }
+
   /** Lets go of a window that was only hidden until its work was done. */
   async function leave() {
     if (!message?.failed && !(await appWindow.isVisible())) toTray();
@@ -249,6 +292,8 @@
         return "Reading the keyboard...";
       case "applying":
         return `Saving ${Math.min(connection.done + 1, connection.total)} of ${connection.total}`;
+      case "uploading":
+        return "Sending the picture";
       case "failed":
         return connection.message;
       case "ready":
@@ -257,6 +302,7 @@
   });
   let blocked = $derived.by(() => {
     if (snapshot && !snapshot.writable) return "This firmware is view only";
+    if (sending) return "Wait until the picture is sent";
     switch (connection.state) {
       case "disconnected":
         return "Plug in the keyboard to apply";
@@ -272,7 +318,7 @@
   });
 
   let clockBlocked = $derived(
-    snapshot && !snapshot.writable ? "This firmware is view only" : saving || connection.state !== "ready" ? "The keyboard is not ready" : null,
+    snapshot && !snapshot.writable ? "This firmware is view only" : saving || sending || connection.state !== "ready" ? "The keyboard is not ready" : null,
   );
 
   let againBlocked = $derived(
@@ -309,6 +355,7 @@
 
   function show(name: string) {
     page = name;
+    screenOpened ||= name === "Screen";
     if (panel === "test") toggle("test");
   }
 
@@ -420,7 +467,14 @@
   </nav>
 
   <main>
-    {#if layers && saved && page !== "Keys"}
+    {#if saved && screenOpened}
+      <div hidden={page !== "Screen"}>
+        <Screen visible={page === "Screen"} blocked={clockBlocked} onsend={send} onproblem={(text) => (message = { text, failed: true })} />
+      </div>
+    {/if}
+    {#if saved && page === "Screen"}
+      <!-- Shown above. -->
+    {:else if layers && saved && page !== "Keys"}
       {const part = $derived(page === "Settings" ? SETTINGS : LIGHTING)}
       <h2>{page}</h2>
       {#if !saved[part].length}
@@ -549,10 +603,16 @@
   <footer>
     <span class="dot {connection.state}" aria-hidden="true"></span>
     <span role="status">{status}</span>
-    {#if snapshot && connection.state !== "ready" && connection.state !== "applying"}<span class="note">Showing the last read</span>{/if}
+    {#if snapshot && connection.state !== "ready" && connection.state !== "applying" && connection.state !== "uploading"}<span class="note">Showing the last read</span>{/if}
     {#if snapshot && !snapshot.writable}<span class="note">View only: this app supports firmware 1.27</span>{/if}
+    {#if connection.state === "uploading"}
+      {const { done, total } = $derived(connection)}
+      <progress max={total} value={done} aria-label="Sending the picture"></progress>
+      <span aria-hidden="true">{Math.floor((100 * done) / total)}%</span>
+      <button onclick={stopPicture}>Stop</button>
+    {/if}
     {#if connection.state === "ready" || connection.state === "failed"}
-      <button onclick={refresh} disabled={saving}>Read again</button>
+      <button onclick={refresh} disabled={saving || sending}>Read again</button>
     {/if}
     {#if snapshot}
       <ChangeBar
@@ -845,6 +905,11 @@
     border-radius: 50%;
     background: light-dark(#8a8f99, #7d838f);
   }
+  progress {
+    width: 160px;
+    accent-color: var(--accent);
+  }
+  .dot.uploading,
   .dot.ready,
   .dot.applying {
     background: light-dark(#1b8a4b, #4ccb82);

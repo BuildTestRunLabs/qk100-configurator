@@ -51,6 +51,21 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
         get_factory: () => layers,
         list_backups: () => [],
         set_clock: () => {},
+        kept_picture: ({ slot }) => {
+          const kept = w.kept?.[slot];
+          return kept ? new Uint8Array([kept.whole ? 1 : 0, ...kept.raw]).buffer : new ArrayBuffer(0);
+        },
+        send_picture: async (raw: Uint8Array) => {
+          w.pictures = [...(w.pictures ?? []), raw];
+          const uploading = (done: number) => w.push({ connection: { state: "uploading", done, total: 200 }, snapshot: w.current.snapshot });
+          uploading(0);
+          w.uploading = uploading;
+          const failure = w.sendMode === "hang" ? await new Promise<string | undefined>((done) => (w.endUpload = done)) : undefined;
+          w.kept = { ...w.kept, [raw[0]]: { raw: [...raw], whole: !failure } };
+          w.push({ connection: { state: "ready" }, snapshot: w.current.snapshot });
+          if (failure) throw failure;
+        },
+        stop_picture: () => w.endUpload("Stopped. The picture on the keyboard is incomplete until you send one again."),
         get_options: () => ({ keepClock: true, closeToTray: true, minimiseToTray: false, keepBackups: null, startWithWindows: false, tray: false }),
         set_preferences: ({ preferences }) => void (w.preferences = preferences),
         set_start_with_windows: ({ on }) => void (w.startWithWindows = on),
