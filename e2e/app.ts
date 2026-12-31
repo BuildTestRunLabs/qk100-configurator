@@ -55,6 +55,17 @@ export async function open(page: Page, state: unknown, delay = 0, replies: Recor
           const kept = w.kept?.[slot];
           return kept ? new Uint8Array([kept.whole ? 1 : 0, ...kept.raw]).buffer : new ArrayBuffer(0);
         },
+        list_pictures: () => ({ saved: Object.keys(w.library ?? {}), originals: w.originals ?? [] }),
+        open_picture: ({ name }) => new Uint8Array(w.library[name]).buffer,
+        open_original: () => new Uint8Array(w.original).buffer,
+        save_picture: (body: Uint8Array) => {
+          if (w.saveFailure) throw w.saveFailure;
+          const end = 2 + body[0] + 256 * body[1];
+          const name = new TextDecoder().decode(body.slice(2, end));
+          w.library = { [name]: [...body.slice(end)], ...w.library };
+          return name;
+        },
+        open_pictures: () => {},
         send_picture: async (raw: Uint8Array) => {
           w.pictures = [...(w.pictures ?? []), raw];
           const uploading = (done: number) => w.push({ connection: { state: "uploading", done, total: 200 }, snapshot: w.current.snapshot });

@@ -117,11 +117,59 @@ fn stop_picture(shared: State<Shared>) {
 /// Empty if there is none.
 #[tauri::command(async)]
 fn kept_picture(shared: State<Shared>, slot: u8) -> tauri::ipc::Response {
-    let kept = screen::kept(&shared.dir, slot);
+    let kept = screen::kept(&screen::folder(&shared.dir), slot);
     tauri::ipc::Response::new(kept.map_or(Vec::new(), |(mut raw, whole)| {
         raw.insert(0, whole.into());
         raw
     }))
+}
+
+#[derive(Serialize)]
+struct Library {
+    /// File names, newest first.
+    saved: Vec<String>,
+    /// Which of QK Config's two pictures are on this PC.
+    originals: Vec<u8>,
+}
+
+#[tauri::command(async)]
+fn list_pictures(shared: State<Shared>) -> Library {
+    Library {
+        saved: screen::saved(&screen::folder(&shared.dir)),
+        originals: (0..2).filter(|&n| screen::original(n).is_some()).collect(),
+    }
+}
+
+#[tauri::command(async)]
+fn open_picture(shared: State<Shared>, name: String) -> Result<tauri::ipc::Response, String> {
+    screen::open(&screen::folder(&shared.dir), &name)
+        .map(tauri::ipc::Response::new)
+        .map_err(|e| format!("This picture could not be opened: {e}"))
+}
+
+#[tauri::command(async)]
+fn open_original(number: u8) -> Result<tauri::ipc::Response, String> {
+    screen::original(number)
+        .and_then(|path| std::fs::read(path).ok())
+        .map(tauri::ipc::Response::new)
+        .ok_or("This picture could not be opened.".into())
+}
+
+/// Adds a picture to the library and returns its name there. The body is the length of the name in two bytes, low byte first,
+/// the name, then the file.
+#[tauri::command(async)]
+fn save_picture(shared: State<Shared>, request: tauri::ipc::Request) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else {
+        return Err("The picture could not be handed over.".into());
+    };
+    let (name, data) = named(body).ok_or("The picture could not be handed over.")?;
+    screen::save(&screen::folder(&shared.dir), name, data).map_err(|e| format!("The picture could not be added to the library: {e}"))
+}
+
+fn named(body: &[u8]) -> Option<(&str, &[u8])> {
+    let (length, rest) = body.split_first_chunk()?;
+    let (name, data) = rest.split_at_checked(u16::from_le_bytes(*length).into())?;
+    Some((std::str::from_utf8(name).ok()?, data))
 }
 
 /// Sends a request to the worker and waits for its answer.
@@ -243,11 +291,20 @@ fn explorer() -> std::path::PathBuf {
 /// Shows the backups in File Explorer.
 #[tauri::command(async)]
 fn open_backups(shared: State<Shared>) -> Result<(), String> {
-    let dir = shared.dir.join(BACKUPS);
-    std::fs::create_dir_all(&dir)
-        .and_then(|()| std::process::Command::new(explorer()).arg(&dir).spawn())
+    show_folder(&shared.dir.join(BACKUPS))
+}
+
+/// Shows the library in File Explorer.
+#[tauri::command(async)]
+fn open_pictures(shared: State<Shared>) -> Result<(), String> {
+    show_folder(&screen::folder(&shared.dir))
+}
+
+fn show_folder(dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir)
+        .and_then(|()| std::process::Command::new(explorer()).arg(dir).spawn())
         .map(drop)
-        .map_err(|e| format!("The backup folder could not be opened: {e}"))
+        .map_err(|e| format!("The folder could not be opened: {e}"))
 }
 
 #[tauri::command(async)]
@@ -295,6 +352,11 @@ pub fn run() {
             send_picture,
             stop_picture,
             kept_picture,
+            list_pictures,
+            open_picture,
+            open_original,
+            save_picture,
+            open_pictures,
             get_factory,
             list_backups,
             load_backup,
@@ -384,6 +446,14 @@ mod tests {
     fn explorer_is_started_from_the_windows_folder() {
         assert!(explorer().is_absolute(), "{:?}", explorer());
         assert!(explorer().is_file(), "{:?}", explorer());
+    }
+
+    #[test]
+    fn a_name_and_a_file_travel_together() {
+        assert_eq!(named(b"\x03\0a.bGIF8"), Some(("a.b", &b"GIF8"[..])));
+        assert_eq!(named(b"\x09\0a.b"), None);
+        assert_eq!(named(b"\x01"), None);
+        assert_eq!(named(b"\x01\0\xFF"), None);
     }
 
     #[test]

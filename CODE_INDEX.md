@@ -70,6 +70,8 @@ Transactions with the keyboard.
 |--------|---------|
 | `Picture::parse`, `Picture::chunks` | Check a picture against its slot; the bytes the keyboard stores |
 | `keep`, `sent`, `forget`, `incomplete`, `kept` | The copy on this PC: `.part` until all of it arrived, then `.bin` |
+| `folder`, `save`, `saved`, `open` | The library, in `backups\pictures` |
+| `original` | A picture of QK Config, if it is installed |
 
 ## src-tauri/src/backup.rs
 | Symbol | Purpose |
@@ -159,13 +161,14 @@ Tauri setup, the commands, the `state` event, minimising to the tray, and stayin
 The two pages. They show draft bytes and report edits; the clock row and "Send again" act at once.
 
 ## src/lib/Screen.svelte
-The Screen page: one choice per picture, the moving preview, and `packed`, which makes the bytes to send. It stays loaded once opened.
+The Screen page: four slots, one choice for each, the moving preview, the library, and `packed`, which makes the bytes to send. It stays loaded once opened.
 
 ## src/lib/picture.ts
 | Symbol | Purpose |
 |--------|---------|
 | `sizeOf`, `load` | Type and size before decoding; a file as frames |
-| `shorten`, `pace`, `duration`, `area` | Frames to keep, their speed, time to send, place on the screen |
+| `first` | First frame of a file, for the library |
+| `shorten`, `pace`, `typingPace`, `duration`, `area` | Frames to keep, their speed, slot 1's speed, time to send, place on the screen |
 | `toPixels`, `fromPixels`, `pack` | RGB565 and back; what `send_picture` takes |
 
 ## src/lib/animations.ts

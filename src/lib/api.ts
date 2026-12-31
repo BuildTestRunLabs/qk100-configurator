@@ -75,6 +75,26 @@ export async function keptPicture(slot: number): Promise<Kept | null> {
   const reply = new Uint8Array(await invoke<ArrayBuffer>("kept_picture", { slot }));
   return reply.length ? { raw: reply.subarray(1), whole: reply[0] === 1 } : null;
 }
+export interface Library {
+  /** File names, newest first. */
+  saved: string[];
+  /** Which of QK Config's two pictures are on this PC. */
+  originals: number[];
+}
+export const listPictures = () => invoke<Library>("list_pictures");
+export const openPicture = (name: string) => invoke<ArrayBuffer>("open_picture", { name });
+export const openOriginal = (number: number) => invoke<ArrayBuffer>("open_original", { number });
+/** Shows the library in File Explorer. */
+export const openPictures = () => invoke<void>("open_pictures");
+/** Adds a file to the library. Resolves with its name there. */
+export async function savePicture(file: File): Promise<string> {
+  const name = new TextEncoder().encode(file.name);
+  const body = new Uint8Array(2 + name.length + file.size);
+  body.set([name.length & 255, name.length >> 8]);
+  body.set(name, 2);
+  body.set(new Uint8Array(await file.arrayBuffer()), 2 + name.length);
+  return invoke<string>("save_picture", body);
+}
 /** Choices about the app itself. */
 export interface Preferences {
   /** Set the keyboard's clock on connecting and every hour. */

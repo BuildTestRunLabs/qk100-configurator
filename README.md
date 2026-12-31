@@ -52,20 +52,21 @@ Change what your keys do, set the light bar, put your own pictures on the small 
 </picture>
 
 ### Screen
-- Put your own GIF, PNG or JPEG on the keyboard's screen, and see it move in the app first.
-- Two animations come with the app, so you can start without a file.
-- Fill the screen or fit the whole picture, move it, set the speed of Picture 2, and shorten GIFs that are too long.
+- Put your own GIF, PNG or JPEG in any of the keyboard's four slots. Fn with the left and right arrows shows them.
+- The preview plays as the keyboard will, with its speed and its colours.
+- Files you add stay in a library, next to the backups. Two animations come with the app. The two your keyboard came with are offered if QK Config is installed.
+- Fill the screen or fit the whole picture, move it, set its speed, and shorten GIFs that are too long.
 - Sending 40 frames takes about 2 minutes. You can stop it, and send the picture again if something interrupts it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screen-dark.png">
-  <img alt="The Screen page with a preview of keys falling on a dark blue background" src="docs/images/screen-light.png">
+  <img alt="The Screen page with four slots, a preview of falling keys and the library" src="docs/images/screen-light.png">
 </picture>
 
 | | Frames | Speed |
 |---|---|---|
-| Picture 1 | Up to 40 | Set by the keyboard: faster while you type |
-| Picture 2 | Up to 128 | Yours, 32 to 500 ms a frame |
+| Slot 1 | Up to 40 | Set by the keyboard: faster while you type |
+| Slots 2 to 4 | Up to 128 | Yours, 32 to 500 ms a frame |
 
 ### Settings and clock
 - Choose the sleep time, 12 or 24 hour time, and the date order. The keyboard sleeps only over Bluetooth or the wireless receiver, not on the cable.
@@ -88,7 +89,8 @@ Change what your keys do, set the light bar, put your own pictures on the small 
 ## What it cannot do
 
 - Record macros. Use QK Config for those, but not at the same time as this app.
-- Save the pictures that are on the keyboard now. It cannot send them back, so keep the files of your own. The two it came with are in QK Config's folder, under `led\qk100`.
+- Copy the pictures that are on the keyboard now. It cannot send them back, so one without a file is gone once you replace it.
+- Make slots 2 to 4 follow your typing. The keyboard does that for slot 1 only.
 - Light the keys. The QK100 has six lights in the bar above the screen, and none under the keys.
 - Show several colours of your choice. The keyboard stores one colour, and "Many colours" is a set built into it.
 - Change the white Caps Lock and Num Lock lights, or smooth out the effects. Both are fixed in the keyboard.
@@ -109,7 +111,7 @@ To remove an installed app, use **Settings > Apps > Installed apps** in Windows.
 
 | Folder | Holds |
 |---|---|
-| `%APPDATA%\local.qk100.configurator` | Backups of your keyboard, the pictures you sent, and your choices about the app |
+| `%APPDATA%\local.qk100.configurator` | Backups of your keyboard, your pictures in `backups\pictures`, and your choices about the app |
 | `%LOCALAPPDATA%\local.qk100.configurator` | Window data and unsaved changes |
 
 ### Build it yourself

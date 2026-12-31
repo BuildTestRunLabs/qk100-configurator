@@ -237,7 +237,7 @@
     message = null;
     try {
       await sendPicture(raw);
-      message = { text: `Picture ${raw[0] + 1} is on the keyboard`, failed: false };
+      message = { text: `The picture is in slot ${raw[0] + 1}`, failed: false };
       return true;
     } catch (reason) {
       message = { text: String(reason), failed: true };
@@ -466,10 +466,10 @@
     {/each}
   </nav>
 
-  <main>
+  <main class={{ scroll: page === "Screen" }}>
     {#if saved && screenOpened}
       <div hidden={page !== "Screen"}>
-        <Screen visible={page === "Screen"} blocked={clockBlocked} onsend={send} onproblem={(text) => (message = { text, failed: true })} />
+        <Screen visible={page === "Screen"} blocked={clockBlocked} onsend={send} onproblem={(text) => (message = text ? { text, failed: true } : null)} />
       </div>
     {/if}
     {#if saved && page === "Screen"}
@@ -735,6 +735,11 @@
     gap: 16px;
     min-height: 0;
     padding: 16px 28px;
+  }
+  /* The library can be long. */
+  .scroll {
+    position: relative;
+    overflow-y: auto;
   }
   /* Leaves room for the panel below at any window shape. */
   .map {

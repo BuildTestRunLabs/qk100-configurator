@@ -2,8 +2,8 @@
 
 export const WIDTH = 135;
 export const HEIGHT = 240;
-/** Most frames in each picture. */
-export const limits = [40, 128];
+/** Most frames in each slot. */
+export const limits = [40, 128, 128, 128];
 /** Milliseconds a frame can stay. The keyboard plays anything shorter at 50. */
 export const FASTEST = 32;
 export const SLOWEST = 500;
@@ -92,6 +92,20 @@ export async function load(file: File): Promise<Loaded> {
   }
 }
 
+/** The first frame of a file, for a small preview. Null if there is none to show. */
+export async function first(data: ArrayBuffer): Promise<ImageBitmap | null> {
+  const size = sizeOf(new Uint8Array(data));
+  if (!size?.width || !size.height || size.width > MOST_PIXELS || size.height > MOST_PIXELS) return null;
+  try {
+    const image = await createImageBitmap(new Blob([data], { type: size.type }));
+    const small = await shrink(image, image.width, image.height);
+    image.close();
+    return small;
+  } catch {
+    return null;
+  }
+}
+
 /** A copy on black that still fills the screen, but is not much larger. */
 async function shrink(image: CanvasImageSource, width: number, height: number) {
   const scale = Math.min(1, Math.max(WIDTH / width, HEIGHT / height), (2 * HEIGHT) / Math.max(width, height));
@@ -116,6 +130,11 @@ export function pace(delays: number[], kept: number[], how: Shortening): number 
   const shown = how === "end" ? kept.map((i) => delays[i]) : delays;
   const time = shown.reduce((sum, d) => sum + d, 0) / kept.length;
   return Math.min(SLOWEST, Math.max(FASTEST, 2 * Math.round(time / 2)));
+}
+
+/** Milliseconds a frame in slot 1, where the keyboard ignores the speed it is sent. `keys` were pressed in the last second. */
+export function typingPace(keys: number): number {
+  return keys === 0 ? 500 : keys < 4 ? 166 : keys < 9 ? 82 : keys < 13 ? 62 : 50;
 }
 
 /** How long sending takes, in words. The keyboard needs about 156 ms for each 4096 bytes. */

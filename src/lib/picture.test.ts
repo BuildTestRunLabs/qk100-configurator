@@ -1,11 +1,15 @@
 import { expect, test } from "vitest";
-import { area, duration, fromPixels, pack, pace, shorten, sizeOf, toPixels } from "./picture";
+import { area, duration, fromPixels, pack, pace, shorten, sizeOf, toPixels, typingPace } from "./picture";
 
 test("a long picture loses its end, or frames all along", () => {
   expect(shorten(5, 3, "end")).toEqual([0, 1, 2]);
   expect(shorten(94, 40, "even")).toHaveLength(40);
   expect(shorten(6, 3, "even")).toEqual([0, 2, 4]);
   expect(shorten(3, 40, "even")).toEqual([0, 1, 2]);
+});
+
+test("slot 1 plays faster the more keys were pressed in the last second", () => {
+  expect([0, 1, 3, 4, 8, 9, 12, 13, 30].map(typingPace)).toEqual([500, 166, 166, 82, 82, 62, 62, 50, 50]);
 });
 
 test("fit shows everything, fill leaves no border", () => {

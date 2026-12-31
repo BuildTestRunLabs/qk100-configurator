@@ -289,8 +289,9 @@ impl<H: Host> Worker<H> {
         self.writable()?;
         let host = self.host.clone();
         let mut link = host.open().map_err(|_| "The keyboard cannot be opened. Close other keyboard software, then try again.")?;
-        let was_incomplete = screen::incomplete(&self.dir, picture.slot);
-        screen::keep(&self.dir, raw).map_err(|e| format!("Could not save a copy of the picture, so nothing was sent: {e}"))?;
+        let dir = screen::folder(&self.dir);
+        let was_incomplete = screen::incomplete(&dir, picture.slot);
+        screen::keep(&dir, raw).map_err(|e| format!("Could not save a copy of the picture, so nothing was sent: {e}"))?;
         let stop = self.stop.clone();
         let mut told: Option<Instant> = None;
         let result = upload(link.as_mut(), &picture, &|| stop.load(Relaxed) || host.vendor_app_running(), &mut |done, total| {
@@ -305,19 +306,20 @@ impl<H: Host> Worker<H> {
         match result {
             Ok(()) => {
                 // The picture is on the keyboard. At worst it is offered again.
-                let _ = screen::sent(&self.dir, picture.slot);
+                let _ = screen::sent(&dir, picture.slot);
                 return Ok(());
             }
-            Err(UploadError::NotStarted(_)) if !was_incomplete => screen::forget(&self.dir, picture.slot),
+            Err(UploadError::NotStarted(_) | UploadError::Cancelled) if !was_incomplete => screen::forget(&dir, picture.slot),
             Err(_) => {}
         }
         Err(match result.unwrap_err() {
-            UploadError::NotStarted(_) if host.vendor_app_running() => "Close QK Config, then send the picture again. Nothing was changed.",
+            UploadError::NotStarted(_) | UploadError::Cancelled if host.vendor_app_running() => "Close QK Config, then send the picture again. Nothing was changed.",
             _ if host.vendor_app_running() => {
                 "QK Config was opened. The picture on the keyboard is incomplete. Close QK Config, then send it again."
             }
             UploadError::NotStarted(LinkError::Disconnected) => "The keyboard was unplugged. Nothing was changed.",
             UploadError::NotStarted(_) => "The keyboard did not accept the picture. Nothing was changed. Try again.",
+            UploadError::Cancelled => "Stopped. Nothing was changed.",
             UploadError::Stopped => "Stopped. The picture on the keyboard is incomplete until you send one again.",
             UploadError::Incomplete(LinkError::Disconnected) => {
                 "The keyboard was unplugged. The picture on it is incomplete. Plug it in, then send it again."
@@ -898,6 +900,10 @@ mod tests {
         assert_eq!(synced(&host, &mut w, after(13)), 1);
     }
 
+    fn pictures(w: &Worker<FakeHost>) -> PathBuf {
+        w.dir.join("backups").join("pictures")
+    }
+
     /// 32 chunks for the second slot.
     fn picture() -> Vec<u8> {
         let mut raw = vec![1, 2, 20, 20];
@@ -919,7 +925,7 @@ mod tests {
         assert_eq!(result, Ok(()));
         assert_eq!(told.first(), Some(&Connection::Uploading { done: 0, total: 32 }));
         assert_eq!(told[told.len() - 2..], [Connection::Uploading { done: 32, total: 32 }, Connection::Ready]);
-        assert_eq!(screen::kept(&w.dir, 1), Some((picture(), true)));
+        assert_eq!(screen::kept(&pictures(&w), 1), Some((picture(), true)));
         std::fs::remove_dir_all(&w.dir).unwrap();
     }
 
@@ -929,14 +935,14 @@ mod tests {
         settle(&mut w);
         host.0.lock().unwrap().fault_after = Some(5);
         assert_eq!(send(&mut w).0.unwrap_err(), "The keyboard was unplugged. The picture on it is incomplete. Plug it in, then send it again.");
-        assert_eq!(screen::kept(&w.dir, 1), Some((picture(), false)));
+        assert_eq!(screen::kept(&pictures(&w), 1), Some((picture(), false)));
         // Nothing more is damaged if the next try does not even start.
         host.0.lock().unwrap().fault_after = Some(0);
         assert!(send(&mut w).0.is_err());
-        assert_eq!(screen::kept(&w.dir, 1), Some((picture(), false)));
+        assert_eq!(screen::kept(&pictures(&w), 1), Some((picture(), false)));
         host.0.lock().unwrap().fault_after = None;
         assert_eq!(send(&mut w).0, Ok(()));
-        assert_eq!(screen::kept(&w.dir, 1), Some((picture(), true)));
+        assert_eq!(screen::kept(&pictures(&w), 1), Some((picture(), true)));
         std::fs::remove_dir_all(&w.dir).unwrap();
     }
 
@@ -946,7 +952,17 @@ mod tests {
         settle(&mut w);
         host.0.lock().unwrap().refuse = true;
         assert_eq!(send(&mut w).0.unwrap_err(), "The keyboard did not accept the picture. Nothing was changed. Try again.");
-        assert_eq!(screen::kept(&w.dir, 1), None);
+        assert_eq!(screen::kept(&pictures(&w), 1), None);
+        std::fs::remove_dir_all(&w.dir).unwrap();
+    }
+
+    #[test]
+    fn stopping_before_the_first_chunk_says_nothing_was_changed() {
+        let (_, mut w) = plugged_in();
+        settle(&mut w);
+        w.stop.store(true, Relaxed);
+        assert_eq!(send(&mut w).0.unwrap_err(), "Stopped. Nothing was changed.");
+        assert_eq!(screen::kept(&pictures(&w), 1), None);
         std::fs::remove_dir_all(&w.dir).unwrap();
     }
 
@@ -958,7 +974,7 @@ mod tests {
         host.0.lock().unwrap().stop = w.stop.clone();
         assert_eq!(send(&mut w).0.unwrap_err(), "Stopped. The picture on the keyboard is incomplete until you send one again.");
         assert_eq!((host.0.lock().unwrap().chunks, w.connection()), (3, &Connection::Ready));
-        assert_eq!(screen::kept(&w.dir, 1), Some((picture(), false)));
+        assert_eq!(screen::kept(&pictures(&w), 1), Some((picture(), false)));
         std::fs::remove_dir_all(&w.dir).unwrap();
     }
 

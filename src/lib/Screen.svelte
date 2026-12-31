@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { SvelteMap } from "svelte/reactivity";
   import { animations, make } from "./animations";
-  import { keptPicture, type Kept } from "./api";
-  import { FASTEST, HEIGHT, SLOWEST, WIDTH, area, duration, fromPixels, limits, load, pace, pack, shorten, toPixels, type Loaded, type Shortening } from "./picture";
+  import { keptPicture, listPictures, openOriginal, openPicture, openPictures, savePicture, type Kept, type Library } from "./api";
+  import { FASTEST, HEIGHT, SLOWEST, WIDTH, area, duration, first, fromPixels, limits, load, pace, pack, shorten, toPixels, typingPace, type Loaded, type Shortening } from "./picture";
 
   interface Props {
     /** Whether the page is the one on show. */
@@ -10,12 +11,15 @@
     blocked: string | null;
     /** Resolves once the upload has ended, well or not. */
     onsend: (raw: Uint8Array) => Promise<boolean>;
-    onproblem: (text: string) => void;
+    /** Null takes an earlier one away. */
+    onproblem: (text: string | null) => void;
   }
   let { visible, blocked, onsend, onproblem }: Props = $props();
 
   /** A picture chosen here, and how it is to be shown. */
   interface Choice {
+    /** Of the item in the library. */
+    key: string;
     name: string;
     loaded: Loaded;
     size: "fit" | "fill";
@@ -28,18 +32,58 @@
   }
 
   let slot = $state(0);
-  let choices = $state.raw<(Choice | null)[]>([null, null]);
-  let kept = $state.raw<(Kept | null)[]>([null, null]);
+  let choices = $state.raw<(Choice | null)[]>(limits.map(() => null));
+  let kept = $state.raw<(Kept | null)[]>(limits.map(() => null));
+  let library = $state.raw<Library>({ saved: [], originals: [0, 1] });
+  /** First frames, by key. */
+  const thumbs = new SvelteMap<string, ImageBitmap | null>();
   let playing = $state(!matchMedia("(prefers-reduced-motion: reduce)").matches);
   /** A file is being opened, or a picture packed. */
   let working = $state(false);
   let canvas = $state<HTMLCanvasElement>();
   let input: HTMLInputElement;
   let at = 0;
+  /** Keys pressed in this second, and in the one before. As the keyboard does, slot 1 takes its speed from that one. */
+  let pressed = 0;
+  let before = 0;
+
+  interface Item {
+    key: string;
+    name: string;
+    open: () => Promise<Loaded>;
+    /** Milliseconds a frame, if not as in the file. */
+    speed?: number;
+    thumb: () => Promise<ImageBitmap | null>;
+  }
+  const fromFile = (key: string, name: string, read: () => Promise<ArrayBuffer>): Item => ({
+    key,
+    name,
+    open: async () => load(new File([await read()], name)),
+    thumb: () => read().then(first, () => null),
+  });
+  let items = $derived<Item[]>([
+    ...animations.map((a) => ({ key: `own:${a.name}`, name: a.name, open: () => make(a), thumb: () => make(a).then(({ frames }) => frames[0]) })),
+    ...library.originals.map((n) => ({
+      ...fromFile(`original:${n}`, `Original ${n + 1}`, () => openOriginal(n)),
+      // The files ask for less than the keyboard can do, and it plays them at this.
+      speed: 50,
+    })),
+    ...library.saved.map((name) => fromFile(`saved:${name}`, name, () => openPicture(name))),
+  ]);
+
+  const refreshLibrary = () => listPictures().then((l) => (library = l));
+  // Files may have been added or deleted in File Explorer.
+  $effect(() => {
+    if (visible) refreshLibrary();
+  });
+  // One after the other, so that few files are in memory at once.
+  let drawing = Promise.resolve();
+  $effect(() => {
+    for (const { key, thumb } of items) drawing = drawing.then(async () => void (thumbs.has(key) || thumbs.set(key, await thumb())));
+  });
 
   const refreshKept = (n: number) => keptPicture(n).then((k) => (kept = kept.with(n, k)));
-  refreshKept(0);
-  refreshKept(1);
+  limits.forEach((_, i) => refreshKept(i));
 
   let choice = $derived(choices[slot]);
   let last = $derived(kept[slot]);
@@ -49,17 +93,16 @@
   let view = $derived.by(() => {
     if (choice) {
       const current = choice;
-      return { count: frames.length, delay: speed, paint: (g: Context, i: number) => paint(g, current, frames[i]) };
+      return { count: frames.length, delay: speed, paint: (g: Context, i: number) => {
+          paint(g, current, frames[i]);
+          // Shows only the colours the keyboard has.
+          const { data } = g.getImageData(0, 0, WIDTH, HEIGHT);
+          g.putImageData(new ImageData(fromPixels(toPixels(data)), WIDTH), 0, 0);
+        } };
     }
     if (!last) return null;
     const { raw } = last;
-    const count = raw[1];
-    const start = (i: number) => 2 + count + i * 2 * WIDTH * HEIGHT;
-    return {
-      count,
-      delay: raw[2] * 2,
-      paint: (g: Context, i: number) => g.putImageData(new ImageData(fromPixels(raw.subarray(start(i), start(i + 1))), WIDTH), 0, 0),
-    };
+    return { count: raw[1], delay: raw[2] * 2, paint: (g: Context, i: number) => paintKept(g, raw, i) };
   });
   let status = $derived(
     last && !last.whole
@@ -81,30 +124,73 @@
     g.drawImage(loaded.frames[frame], x, y, w, h);
   }
 
+  function paintKept(g: Context, raw: Uint8Array, frame: number) {
+    const start = 2 + raw[1] + frame * 2 * WIDTH * HEIGHT;
+    g.putImageData(new ImageData(fromPixels(raw.subarray(start, start + 2 * WIDTH * HEIGHT)), WIDTH), 0, 0);
+  }
+
+  /** A first frame in the library, filling its canvas. */
+  function thumbnail(canvas: HTMLCanvasElement, image: ImageBitmap | null | undefined) {
+    if (!image) return;
+    const { x, y, w, h } = area(image.width, image.height, "fill", 0.5);
+    canvas.getContext("2d")!.drawImage(image, x, y, w, h);
+  }
+
   $effect(() => {
-    const g = canvas?.getContext("2d");
+    const g = canvas?.getContext("2d", { willReadFrequently: true });
     if (!view || !g || !visible) return;
     const { count, delay, paint } = view;
     at %= count;
     paint(g, at);
     if (!playing || count < 2) return;
-    const timer = setInterval(() => paint(g, (at = (at + 1) % count)), delay);
+    const typed = slot === 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = () => {
+      timer = setTimeout(() => {
+        paint(g, (at = (at + 1) % count));
+        wait();
+      }, typed ? typingPace(before) : delay);
+    };
+    wait();
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    if (!visible || slot !== 0) return;
+    const timer = setInterval(() => ([before, pressed] = [pressed, 0]), 1000);
     return () => clearInterval(timer);
   });
 
-  async function choose(name: string, open: () => Promise<Loaded>) {
+  async function choose({ key, name, open, speed = null }: Pick<Item, "key" | "name" | "open"> & { speed?: number | null }) {
     const target = slot;
     working = true;
+    onproblem(null);
     try {
       const loaded = await open();
-      const before = choices[target];
+      const old = choices[target];
       at = 0;
-      choices = choices.with(target, { name, loaded, size: "fill", position: 50, how: "even", speed: null, sent: false });
-      before?.loaded.frames.forEach((f) => f.close());
+      choices = choices.with(target, { key, name, loaded, size: "fill", position: 50, how: "even", speed, sent: false });
+      old?.loaded.frames.forEach((f) => f.close());
+      return true;
     } catch (reason) {
-      onproblem((reason as Error).message);
+      onproblem(reason instanceof Error ? reason.message : String(reason));
+      return false;
     } finally {
       working = false;
+    }
+  }
+
+  /** Shows a file from outside, and keeps a copy in the library. */
+  async function add(file: File) {
+    const target = slot;
+    if (!(await choose({ key: "", name: file.name, open: () => load(file) }))) return;
+    const added = choices[target];
+    try {
+      const name = await savePicture(file);
+      if (added && choices[target] === added) choices = choices.with(target, { ...added, key: `saved:${name}` });
+      await refreshLibrary();
+    } catch (reason) {
+      onproblem(String(reason));
     }
   }
 
@@ -154,20 +240,24 @@
   </div>
 {/snippet}
 
-<header>
-  <h2>Screen</h2>
-  <fieldset>
-    <legend class="hidden">Picture on the keyboard</legend>
-    {#each limits as _, i}
-      <label class="chip"><input type="radio" name="slot" value={i} bind:group={slot} /><span>Picture {i + 1}</span></label>
-    {/each}
-  </fieldset>
-</header>
+<svelte:window onkeydown={(e) => (pressed += e.repeat ? 0 : 1)} />
+
+<h2>Screen</h2>
+<fieldset class="slots">
+  <legend class="hidden">Slot on the keyboard</legend>
+  {#each kept as last, i}
+    <label class={{ chosen: slot === i }}>
+      <input type="radio" name="slot" value={i} aria-label="Slot {i + 1}" aria-describedby="slot-{i}" bind:group={slot} />
+      <canvas aria-hidden="true" width={WIDTH} height={HEIGHT} {@attach (c) => { if (last) paintKept(c.getContext("2d")!, last.raw, 0); }}></canvas>
+      <span><strong>Slot {i + 1}</strong><span id="slot-{i}">{last ? (last.whole ? some(last.raw[1]) : "Incomplete") : "Not known"}</span></span>
+    </label>
+  {/each}
+</fieldset>
 
 <div class="columns">
   <div class="preview">
     {#if view}
-      <div role="img" aria-label="Preview of Picture {slot + 1}"><canvas bind:this={canvas} width={WIDTH} height={HEIGHT}></canvas></div>
+      <div role="img" aria-label="Preview of slot {slot + 1}"><canvas bind:this={canvas} width={WIDTH} height={HEIGHT}></canvas></div>
       {#if view.count > 1}<button onclick={() => (playing = !playing)}>{playing ? "Pause" : "Play"}</button>{/if}
     {:else}
       <div class="blank">No preview</div>
@@ -175,19 +265,6 @@
   </div>
 
   <div class="rows">
-    <div class="row">
-      <span class="name">New picture</span>
-      <input bind:this={input} type="file" hidden accept="image/gif,image/png,image/jpeg" onchange={() => {
-          const file = input.files?.[0];
-          if (file) choose(file.name, () => load(file));
-          // The same file can be chosen again.
-          input.value = "";
-        }} />
-      <button disabled={working} onclick={() => input.click()}>Choose a file</button>
-      {#each animations as animation}
-        <button disabled={working} onclick={() => choose(animation.name, () => make(animation))}>{animation.name}</button>
-      {/each}
-    </div>
     {#if choice}
       {const { loaded } = $derived(choice)}
       {const room = $derived(area(loaded.width, loaded.height, choice.size, 0))}
@@ -207,45 +284,116 @@
       {#if loaded.frames.length > limits[slot]}
         {@render chips("Too long", "how", [["even", "Skip frames evenly"], ["end", "Cut the end"]], choice.how, (how) => edit({ how: how as Shortening }))}
       {/if}
-      {#if slot === 1 && frames.length > 1}
+      {#if slot !== 0 && frames.length > 1}
         <label class="row">
           <span class="name">Time per frame</span>
           <input type="range" min={FASTEST} max={SLOWEST} step="2" value={speed} oninput={(e) => edit({ speed: e.currentTarget.valueAsNumber })} />
           <span aria-hidden="true">{speed} ms</span>
+          <span class="status">Only slot 1 follows your typing</span>
         </label>
       {/if}
     {/if}
     {#if slot === 0 && view && view.count > 1}
-      <p class="hint">The keyboard plays Picture 1 faster while you type.</p>
+      <p class="hint">The keyboard sets the speed of slot 1: slow at rest, faster while you type. Type here to see it.</p>
     {/if}
     <div class="row">
       <button class="primary" disabled={!view || working || blocked !== null} title={blocked} onclick={send}>Send to keyboard</button>
       <span class="status">{status}</span>
     </div>
     <p class="hint">
-      This replaces Picture {slot + 1} on the keyboard at once, without Apply. The app cannot read the old one back, so keep its file.
-      Picture {slot + 1} holds {limits[slot]} frames.
+      {#if !view}Choose a picture from the library below.{/if}
+      Sending replaces slot {slot + 1} at once, without Apply. The app cannot read back what is there now, so without its file it is gone.
+      This slot holds {limits[slot]} frames.
       {#if view}Sending takes {duration(view.count)}.{/if}
     </p>
   </div>
 </div>
 
+<section aria-labelledby="library">
+  <div class="heading">
+    <h3 id="library">Library</h3>
+    <button onclick={() => openPictures().catch((reason) => onproblem(String(reason)))}>Open folder</button>
+  </div>
+  <input bind:this={input} type="file" hidden accept="image/gif,image/png,image/jpeg" onchange={() => {
+      const file = input.files?.[0];
+      if (file) add(file);
+      // The same file can be chosen again.
+      input.value = "";
+    }} />
+  <div class="tiles">
+    <button class="tile" disabled={working} onclick={() => input.click()}><span class="plus" aria-hidden="true">+</span><span>Add a file</span></button>
+    {#each items as item (item.key)}
+      <button class="tile" disabled={working} title={item.name} aria-pressed={choice?.key === item.key} onclick={() => choose(item)}>
+        <canvas aria-hidden="true" width={WIDTH} height={HEIGHT} {@attach (c) => thumbnail(c, thumbs.get(item.key))}></canvas>
+        <span>{item.name}</span>
+      </button>
+    {/each}
+  </div>
+  {#if !library.originals.length}
+    <p class="hint">The pictures your keyboard came with are part of QK Config. With QK Config installed, they appear here.</p>
+  {/if}
+</section>
+
 <style>
-  header {
-    display: flex;
-    align-items: center;
-    gap: 22px;
-  }
   h2 {
     margin: 0;
     font-size: 22px;
   }
+  .slots {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .slots label {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    cursor: pointer;
+  }
+  .slots .chosen {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .slots label:focus-within:has(:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .slots input {
+    position: absolute;
+    opacity: 0;
+  }
+  .slots canvas {
+    width: 27px;
+    height: 48px;
+    border-radius: 4px;
+    background: var(--hover);
+  }
+  .slots strong,
+  .slots span span {
+    display: block;
+  }
+  .slots span span {
+    color: var(--muted);
+  }
   .columns {
     display: grid;
-    grid-template-columns: 180px minmax(0, 1fr);
+    grid-template-columns: 135px minmax(0, 1fr);
     align-items: start;
     gap: 20px;
-    margin-top: 16px;
+    margin-top: 14px;
+  }
+  .rows {
+    gap: 10px;
+    padding: 14px 18px;
+  }
+  .rows .hint {
+    margin-top: 0;
   }
   .preview {
     display: flex;
@@ -253,13 +401,13 @@
     align-items: center;
     gap: 10px;
   }
-  canvas,
+  .preview canvas,
   .blank {
     display: block;
     box-sizing: border-box;
-    width: 180px;
-    height: 320px;
-    border-radius: 10px;
+    width: 135px;
+    height: 240px;
+    border-radius: 8px;
   }
   .blank {
     display: grid;
@@ -272,11 +420,60 @@
     overflow-wrap: anywhere;
     font-weight: 600;
   }
+  .slots .chosen {
+    font-weight: inherit;
+  }
   .status {
     color: var(--muted);
   }
   input[type="range"] {
     width: 240px;
     accent-color: var(--accent);
+  }
+  .heading {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 14px 0 8px;
+  }
+  h3 {
+    margin: 0;
+    font-size: 16px;
+  }
+  .tiles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    width: 108px;
+    padding: 6px;
+  }
+  .tile[aria-pressed="true"] {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .tile canvas,
+  .plus {
+    width: 45px;
+    height: 80px;
+    border-radius: 6px;
+    background: var(--hover);
+  }
+  .plus {
+    display: grid;
+    place-items: center;
+    font-size: 26px;
+  }
+  .tile span:last-child {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

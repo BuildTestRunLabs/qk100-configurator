@@ -169,9 +169,9 @@ Added 2026-12-31, from the firmware and QK Config's upload routine (`43A2F6`). `
 | Start of an upload | Erases nothing by itself. The first chunk replaces the header | O |
 | Stalled upload | Given up after 2000 timer steps without data, 2 seconds as measured for other ops (`3BD6`). Chunks already written stay | O |
 | End of an upload | The keyboard switches to the slot just written | O |
-| Room | Slot 0 has 2,592,768 bytes up to slot 1: 633 chunks, exactly 40 frames. 128 frames in slot 1 end at `EFB000` | O |
+| Room | Slot 0 has 2,592,768 bytes up to slot 1: 633 chunks, exactly 40 frames. 128 frames in slot 1 end at `EFB000`. In the second chip, 128 frames in slot 2 end at `7EA000`, before slot 3. That chip has not been written to yet | O |
 | Delays, slot 1 | Units of 2 ms. Values below 16 (32 ms) are played as 25 (50 ms) (`EF92`) | O |
-| Delays, slot 0 | The stored ones are not used. The frame time falls from 250 to 25 units, 500 to 50 ms, as a counter of recent activity rises (`0476`); that this is typing speed is an inference | I |
+| Delays, slot 0 | The stored ones are not used. The frame time falls from 250 to 25 units, 500 to 50 ms, by the keys pressed in the last full second: 0, 1 to 3, 4 to 8, 9 to 12, or more give 500, 166, 82, 62, 50 ms (`0476`, counted in `27DA`). The other slots never do this (`EF92`) | O |
 | Reading pictures back | No command for it was found | I |
 | QK Config's own pictures | `led\qk100\0.gif`: 40 frames, 40 ms. `1.gif`: 94 frames, 20 ms, so it plays at 50 ms. Both 135 x 240 | O |
 | Slots in QK Config | Its data file lists two layers for the QK100, with those two pictures | O |

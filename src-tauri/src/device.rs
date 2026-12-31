@@ -101,6 +101,8 @@ pub fn set_clock(t: &mut dyn Transport, now: &dyn Fn() -> Payload, stop: &dyn Fn
 pub enum UploadError {
     /// The picture on the keyboard is unchanged.
     NotStarted(LinkError),
+    /// As `NotStarted`, but ended through `stop`.
+    Cancelled,
     /// The slot may hold a mix of the old and the new picture.
     Stopped,
     /// As `Stopped`, but not by the user.
@@ -119,17 +121,25 @@ pub fn upload(
     let mut damaged = false;
     let mut result = Ok(());
     for _ in 0..ATTEMPTS {
+        // QK Config may have been opened during the rest.
+        if stop() {
+            return Err(stopped(damaged));
+        }
         result = upload_once(t, p.slot, &chunks, stop, progress, &mut damaged);
         match result {
             Ok(()) | Err(UploadError::NotStarted(LinkError::Disconnected) | UploadError::Incomplete(LinkError::Disconnected)) => break,
             // The keyboard still waits for data, and gives up after this rest.
             Err(_) => t.pause(RECOVERY),
         }
-        if result == Err(UploadError::Stopped) {
+        if matches!(result, Err(UploadError::Stopped | UploadError::Cancelled)) {
             break;
         }
     }
     result
+}
+
+fn stopped(damaged: bool) -> UploadError {
+    if damaged { UploadError::Stopped } else { UploadError::Cancelled }
 }
 
 fn upload_once(
@@ -147,7 +157,7 @@ fn upload_once(
     progress(0, chunks.len());
     for (i, chunk) in chunks.iter().enumerate() {
         if stop() {
-            return Err(UploadError::Stopped);
+            return Err(stopped(*damaged));
         }
         let sent = t.send_chunk(chunk);
         *damaged |= sent != Err(LinkError::Unopenable);
@@ -566,7 +576,7 @@ mod tests {
         let asked = std::cell::Cell::new(0);
         let stop = || {
             asked.set(asked.get() + 1);
-            asked.get() > 4
+            asked.get() > 5
         };
         assert_eq!(upload(&mut sim, &picture(), &stop, &mut |_, _| {}), Err(UploadError::Stopped));
         assert_eq!(ops(&sim), [0x18, 0x72]);
@@ -577,6 +587,28 @@ mod tests {
         sim.fault = Some(Fault::DisconnectAfter(5));
         let result = upload(&mut sim, &picture(), &|| false, &mut |_, _| {});
         assert_eq!(result, Err(UploadError::Incomplete(LinkError::Disconnected)));
+        assert_eq!(ops(&sim), [0x18, 0x72]);
+    }
+
+    #[test]
+    fn stopping_before_the_first_chunk_changes_nothing() {
+        for (asks, sent) in [(0, vec![]), (1, vec![0x18, 0x72])] {
+            let mut sim = SimTransport::new();
+            let asked = std::cell::Cell::new(0);
+            let stop = || asked.replace(asked.get() + 1) >= asks;
+            assert_eq!(upload(&mut sim, &picture(), &stop, &mut |_, _| {}), Err(UploadError::Cancelled));
+            assert_eq!(ops(&sim), sent);
+        }
+    }
+
+    #[test]
+    fn nothing_is_sent_again_once_stopped() {
+        let mut sim = SimTransport::new();
+        sim.fault = Some(Fault::LoseChunkReply(3));
+        let asked = std::cell::Cell::new(0);
+        // Once before the try and once before each chunk.
+        let stop = || asked.replace(asked.get() + 1) >= 4;
+        assert_eq!(upload(&mut sim, &picture(), &stop, &mut |_, _| {}), Err(UploadError::Stopped));
         assert_eq!(ops(&sim), [0x18, 0x72]);
     }
 

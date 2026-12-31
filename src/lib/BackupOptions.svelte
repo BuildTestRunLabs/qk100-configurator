@@ -56,7 +56,7 @@
     <button onclick={onopen}>Open backup folder</button>
     {#if backups}<span class="count">{backups.length === 1 ? "1 backup" : `${backups.length} backups`}, {size.toLocaleString()} KB</span>{/if}
   </div>
-  <p class="hint">One is saved before each Apply. With a number, the oldest are deleted after a save.</p>
+  <p class="hint">Saved before each Apply. A number deletes the oldest after a save, never your pictures.</p>
 </div>
 
 <style>

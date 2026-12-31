@@ -124,7 +124,8 @@ Done by the user in the release build, who reported "all good and working". The 
 
 | Check | Result |
 |---|---|
-| First upload, Picture 1, 40 frames (633 chunks) | Sent by the user from the app. Every chunk was answered. 99 s from start to end, about 156 ms a chunk |
+| First upload, slot 0 (first), 40 frames (633 chunks) | Sent by the user from the app. Every chunk was answered. 99 s from start to end, about 156 ms a chunk |
 | Direction and colours | Correct (reported by the user) |
-| Speed of Picture 1 | Rises while typing (reported by the user), as read from the firmware |
-| Not checked yet | Picture 2, 128 frames, Stop, pulling the cable, keys and settings afterwards, whether setting the clock leaves the picture |
+| Speed of slot 0 | Rises while typing (reported by the user), as read from the firmware |
+| Four slots | Fn with the left and right arrows moves through four (reported by the user). Uploads to slots 1 to 3 are not checked yet |
+| Not checked yet | 128 frames, Stop, pulling the cable, keys and settings afterwards, whether setting the clock leaves the picture |

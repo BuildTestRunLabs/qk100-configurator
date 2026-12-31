@@ -44,7 +44,7 @@ pub struct SimTransport {
     /// Times the command after a clock packet is seen as not processed yet, while the screen is redrawn.
     pub busy: usize,
     /// The data in each picture slot.
-    pub pictures: [Vec<u8>; 2],
+    pub pictures: [Vec<u8>; 4],
     /// The slot on the screen.
     pub shown: Option<u8>,
     /// Slot, chunks announced and chunks received.
