@@ -2,7 +2,7 @@
   import { SvelteMap } from "svelte/reactivity";
   import { animations, make } from "./animations";
   import { keptPicture, listPictures, openOriginal, openPicture, openPictures, savePicture, type Kept, type Library } from "./api";
-  import { FASTEST, HEIGHT, SLOWEST, WIDTH, area, duration, first, fromPixels, limits, load, pace, pack, shorten, toPixels, typingPace, type Loaded, type Shortening } from "./picture";
+  import { CLOSEST, FASTEST, HEIGHT, SLOTS, SLOWEST, WIDTH, area, duration, first, frameOf, fromPixels, limits, load, pace, pack, shorten, toFile, toPixels, typingPace, type Loaded, type Shortening } from "./picture";
 
   interface Props {
     /** Whether the page is the one on show. */
@@ -13,8 +13,10 @@
     onsend: (raw: Uint8Array) => Promise<boolean>;
     /** Null takes an earlier one away. */
     onproblem: (text: string | null) => void;
+    /** Goes on with `onaction` if the user agrees. */
+    onask: (question: { title: string; lines: string[]; action: string; onaction: () => void }) => void;
   }
-  let { visible, blocked, onsend, onproblem }: Props = $props();
+  let { visible, blocked, onsend, onproblem, onask }: Props = $props();
 
   /** A picture chosen here, and how it is to be shown. */
   interface Choice {
@@ -23,8 +25,11 @@
     name: string;
     loaded: Loaded;
     size: "fit" | "fill";
-    /** 0 to 100. */
-    position: number;
+    /** 0 to 100, from the left and from the top. */
+    across: number;
+    down: number;
+    /** In percent. */
+    zoom: number;
     how: Shortening;
     /** Milliseconds a frame. Null: as in the file. */
     speed: number | null;
@@ -38,6 +43,8 @@
   /** First frames, by key. */
   const thumbs = new SvelteMap<string, ImageBitmap | null>();
   let playing = $state(!matchMedia("(prefers-reduced-motion: reduce)").matches);
+  /** Whether to keep what a slot holds before it is replaced. */
+  let saveFirst = $state(true);
   /** A file is being opened, or a picture packed. */
   let working = $state(false);
   let canvas = $state<HTMLCanvasElement>();
@@ -104,6 +111,11 @@
     const { raw } = last;
     return { count: raw[1], delay: raw[2] * 2, paint: (g: Context, i: number) => paintKept(g, raw, i) };
   });
+  let movable = $derived.by(() => {
+    if (!choice) return false;
+    const { w, h } = place(choice);
+    return w !== WIDTH || h !== HEIGHT;
+  });
   let status = $derived(
     last && !last.whole
       ? "The picture on the keyboard is incomplete. Send it again."
@@ -114,19 +126,20 @@
           : "Nothing sent from this PC yet",
   );
 
+  const place = ({ loaded, size, across, down, zoom }: Choice) => area(loaded.width, loaded.height, size, across / 100, down / 100, zoom / 100);
+
   type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-  function paint(g: Context, { loaded, size, position }: Choice, frame: number) {
-    const { x, y, w, h } = area(loaded.width, loaded.height, size, position / 100);
+  function paint(g: Context, choice: Choice, frame: number) {
+    const { x, y, w, h } = place(choice);
     g.fillStyle = "#000";
     g.fillRect(0, 0, WIDTH, HEIGHT);
     g.imageSmoothingQuality = "high";
-    g.drawImage(loaded.frames[frame], x, y, w, h);
+    g.drawImage(choice.loaded.frames[frame], x, y, w, h);
   }
 
   function paintKept(g: Context, raw: Uint8Array, frame: number) {
-    const start = 2 + raw[1] + frame * 2 * WIDTH * HEIGHT;
-    g.putImageData(new ImageData(fromPixels(raw.subarray(start, start + 2 * WIDTH * HEIGHT)), WIDTH), 0, 0);
+    g.putImageData(frameOf(raw, frame), 0, 0);
   }
 
   /** A first frame in the library, filling its canvas. */
@@ -169,7 +182,7 @@
       const loaded = await open();
       const old = choices[target];
       at = 0;
-      choices = choices.with(target, { key, name, loaded, size: "fill", position: 50, how: "even", speed, sent: false });
+      choices = choices.with(target, { key, name, loaded, size: "fill", across: 50, down: 50, zoom: 100, how: "even", speed, sent: false });
       old?.loaded.frames.forEach((f) => f.close());
       return true;
     } catch (reason) {
@@ -198,13 +211,41 @@
     choices = choices.with(slot, { ...choice!, sent: false, ...change });
   }
 
-  async function send() {
+  /** Moves the picture with the mouse. */
+  function drag(e: PointerEvent) {
+    if (!choice || !(e.buttons & 1)) return;
+    const { w, h } = place(choice);
+    const moved = (value: number, by: number, room: number) => (room ? Math.min(100, Math.max(0, value + (100 * by) / room)) : value);
+    edit({ across: moved(choice.across, e.movementX, WIDTH - w), down: moved(choice.down, e.movementY, HEIGHT - h) });
+  }
+
+  function send() {
+    if (!choice || last) return deliver();
+    onask({
+      title: `Replace what is in slot ${slot + 1}?`,
+      lines: [
+        "The app has no copy of it, because it was not sent from this PC, and the keyboard cannot send it back.",
+        library.originals.length ? "The two pictures the keyboard came with are safe in the library." : "If you do not have its file, it will be gone.",
+      ],
+      action: "Replace",
+      onaction: deliver,
+    });
+  }
+
+  async function deliver() {
     const target = slot;
     const current = choice;
+    const old = last;
     working = true;
     let raw: Uint8Array;
     try {
       raw = current ? await packed(target, current) : last!.raw;
+      if (current && old?.whole && saveFirst) {
+        await savePicture(await toFile(old.raw, `From slot ${target + 1}.png`));
+        refreshLibrary();
+      }
+    } catch (reason) {
+      return onproblem(`Nothing was sent. The picture in slot ${target + 1} could not be saved first: ${reason}`);
     } finally {
       working = false;
     }
@@ -249,7 +290,14 @@
     <label class={{ chosen: slot === i }}>
       <input type="radio" name="slot" value={i} aria-label="Slot {i + 1}" aria-describedby="slot-{i}" bind:group={slot} />
       <canvas aria-hidden="true" width={WIDTH} height={HEIGHT} {@attach (c) => { if (last) paintKept(c.getContext("2d")!, last.raw, 0); }}></canvas>
-      <span><strong>Slot {i + 1}</strong><span id="slot-{i}">{last ? (last.whole ? some(last.raw[1]) : "Incomplete") : "Not known"}</span></span>
+      <span><strong>Slot {i + 1}</strong><span>{i === 0 ? "Speeds up as you type" : "Plays at your speed"}</span><span id="slot-{i}">{last ? (last.whole ? some(last.raw[1]) : "Incomplete") : "Not known"}</span></span>
+    </label>
+  {/each}
+  {#each { length: SLOTS - limits.length } as _, i}
+    <label class="off">
+      <input type="radio" name="slot" disabled aria-label="Slot {limits.length + i + 1}" aria-describedby="off-{i}" />
+      <canvas aria-hidden="true" width={WIDTH} height={HEIGHT}></canvas>
+      <span><strong>Slot {limits.length + i + 1}</strong><span id="off-{i}">Cannot be filled safely yet</span></span>
     </label>
   {/each}
 </fieldset>
@@ -257,7 +305,10 @@
 <div class="columns">
   <div class="preview">
     {#if view}
-      <div role="img" aria-label="Preview of slot {slot + 1}"><canvas bind:this={canvas} width={WIDTH} height={HEIGHT}></canvas></div>
+      <div role="img" class={{ movable }} aria-label="Preview of slot {slot + 1}" {@attach (e) => {
+          e.onpointerdown = (p) => e.setPointerCapture(p.pointerId);
+          e.onpointermove = drag;
+        }}><canvas bind:this={canvas} width={WIDTH} height={HEIGHT}></canvas></div>
       {#if view.count > 1}<button onclick={() => (playing = !playing)}>{playing ? "Pause" : "Play"}</button>{/if}
     {:else}
       <div class="blank">No preview</div>
@@ -267,7 +318,7 @@
   <div class="rows">
     {#if choice}
       {const { loaded } = $derived(choice)}
-      {const room = $derived(area(loaded.width, loaded.height, choice.size, 0))}
+      {const room = $derived(place(choice))}
       <p class="chosen">
         {choice.name}, {frames.length < loaded.frames.length ? `${frames.length} of ${some(loaded.frames.length)}` : some(frames.length)}
       </p>
@@ -275,11 +326,22 @@
         <p class="hint">The app loads only the first {loaded.frames.length} of its {loaded.total} frames.</p>
       {/if}
       {@render chips("Size", "size", [["fill", "Fill"], ["fit", "Fit"]], choice.size, (size) => edit({ size: size as Choice["size"] }))}
-      {#if room.w !== WIDTH || room.h !== HEIGHT}
-        <label class="row">
+      <label class="row">
+        <span class="name">Zoom</span>
+        <input type="range" min="100" max={100 * CLOSEST} step="5" value={choice.zoom} oninput={(e) => edit({ zoom: e.currentTarget.valueAsNumber })} />
+        <span aria-hidden="true">{choice.zoom}%</span>
+      </label>
+      {#if movable}
+        <div class="row">
           <span class="name">Position</span>
-          <input type="range" min="0" max="100" value={choice.position} oninput={(e) => edit({ position: e.currentTarget.valueAsNumber })} />
-        </label>
+          {#if room.w !== WIDTH}
+            <label class="side">Across <input type="range" min="0" max="100" value={choice.across} oninput={(e) => edit({ across: e.currentTarget.valueAsNumber })} /></label>
+          {/if}
+          {#if room.h !== HEIGHT}
+            <label class="side">Down <input type="range" min="0" max="100" value={choice.down} oninput={(e) => edit({ down: e.currentTarget.valueAsNumber })} /></label>
+          {/if}
+          <span class="status">or drag the preview</span>
+        </div>
       {/if}
       {#if loaded.frames.length > limits[slot]}
         {@render chips("Too long", "how", [["even", "Skip frames evenly"], ["end", "Cut the end"]], choice.how, (how) => edit({ how: how as Shortening }))}
@@ -289,20 +351,28 @@
           <span class="name">Time per frame</span>
           <input type="range" min={FASTEST} max={SLOWEST} step="2" value={speed} oninput={(e) => edit({ speed: e.currentTarget.valueAsNumber })} />
           <span aria-hidden="true">{speed} ms</span>
-          <span class="status">Only slot 1 follows your typing</span>
         </label>
       {/if}
     {/if}
-    {#if slot === 0 && view && view.count > 1}
-      <p class="hint">The keyboard sets the speed of slot 1: slow at rest, faster while you type. Type here to see it.</p>
+    {#if slot === 0}
+      <p class="hint"><strong>Slot 1 is different.</strong> The keyboard sets its speed: slow at rest, faster while you type. Type here to see it. The other slots play at the speed you set, and hold more frames.</p>
+    {/if}
+    {#if !view}
+      <p class="hint">
+        <strong>Tip:</strong> on a website such as Giphy, download a GIF to this PC, then select <strong>Add a file</strong> below. The app keeps a copy in your
+        library and shortens it if the slot cannot hold all of it. You choose the part that shows, and nothing reaches the keyboard until you select
+        Send to keyboard. The app itself never goes online. Follow the website's rules for its pictures.
+      </p>
+    {/if}
+    {#if choice && last?.whole}
+      <label class="tick"><input type="checkbox" bind:checked={saveFirst} /> First save what is in slot {slot + 1} to the library</label>
     {/if}
     <div class="row">
       <button class="primary" disabled={!view || working || blocked !== null} title={blocked} onclick={send}>Send to keyboard</button>
       <span class="status">{status}</span>
     </div>
     <p class="hint">
-      {#if !view}Choose a picture from the library below.{/if}
-      Sending replaces slot {slot + 1} at once, without Apply. The app cannot read back what is there now, so without its file it is gone.
+      Sending replaces slot {slot + 1} at once, without Apply. The app cannot read back what is there now.
       This slot holds {limits[slot]} frames.
       {#if view}Sending takes {duration(view.count)}.{/if}
     </p>
@@ -363,6 +433,10 @@
   .slots label:focus-within:has(:focus-visible) {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  .slots .off {
+    color: var(--muted);
+    cursor: default;
   }
   .slots input {
     position: absolute;
@@ -429,6 +503,21 @@
   input[type="range"] {
     width: 240px;
     accent-color: var(--accent);
+  }
+  .rows .tick {
+    margin-left: 0;
+  }
+  .side {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .side input[type="range"] {
+    width: 130px;
+  }
+  .movable {
+    cursor: move;
+    touch-action: none;
   }
   .heading {
     display: flex;

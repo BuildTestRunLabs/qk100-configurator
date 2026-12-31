@@ -1,9 +1,13 @@
 /** From a picture file to what the keyboard's screen shows. */
 
+import { apng } from "./apng";
+
 export const WIDTH = 135;
 export const HEIGHT = 240;
-/** Most frames in each slot. */
-export const limits = [40, 128, 128, 128];
+/** Most frames in each slot that can be filled. */
+export const limits = [40, 128];
+/** Slots on the keyboard. Filling the third one overwrote the first. */
+export const SLOTS = 4;
 /** Milliseconds a frame can stay. The keyboard plays anything shorter at 50. */
 export const FASTEST = 32;
 export const SLOWEST = 500;
@@ -11,6 +15,10 @@ export const SLOWEST = 500;
 const MOST_BYTES = 50 * 1024 * 1024;
 const MOST_PIXELS = 4096;
 const MOST_FRAMES = 500;
+/** For the frames of one picture, in bytes. */
+const MOST_MEMORY = 150 * 1024 * 1024;
+/** Largest zoom. */
+export const CLOSEST = 3;
 
 export interface Loaded {
   /** Of the frames, which are no larger than the screen needs. */
@@ -65,7 +73,7 @@ export async function load(file: File): Promise<Loaded> {
     if (size.type === "image/jpeg") {
       // Unlike the decoder below, this turns photos the right way up.
       const image = await createImageBitmap(new Blob([data], { type: size.type }));
-      frames.push(await shrink(image, image.width, image.height));
+      frames.push(await shrink(image, image.width, image.height, CLOSEST));
       image.close();
       return { width: frames[0].width, height: frames[0].height, frames, delays: [SLOWEST], total: 1 };
     }
@@ -74,10 +82,12 @@ export async function load(file: File): Promise<Loaded> {
     // Until then, the number of frames may still grow.
     await decoder.completed;
     const total = decoder.tracks.selectedTrack!.frameCount;
+    // Few frames are kept sharp enough to zoom in.
+    const detail = Math.min(CLOSEST, Math.max(1, Math.sqrt(MOST_MEMORY / (Math.min(total, MOST_FRAMES) * WIDTH * HEIGHT * 4))));
     for (let i = 0; i < Math.min(total, MOST_FRAMES); i++) {
       const { image } = await decoder.decode({ frameIndex: i });
       try {
-        frames.push(await shrink(image, image.displayWidth, image.displayHeight));
+        frames.push(await shrink(image, image.displayWidth, image.displayHeight, detail));
         delays.push(total === 1 ? SLOWEST : (image.duration ?? 0) / 1000);
       } finally {
         image.close();
@@ -106,9 +116,9 @@ export async function first(data: ArrayBuffer): Promise<ImageBitmap | null> {
   }
 }
 
-/** A copy on black that still fills the screen, but is not much larger. */
-async function shrink(image: CanvasImageSource, width: number, height: number) {
-  const scale = Math.min(1, Math.max(WIDTH / width, HEIGHT / height), (2 * HEIGHT) / Math.max(width, height));
+/** A copy on black that still fills the screen `detail` times over, but is not much larger. */
+async function shrink(image: CanvasImageSource, width: number, height: number, detail = 1) {
+  const scale = Math.min(1, detail * Math.max(WIDTH / width, HEIGHT / height), (detail * 2 * HEIGHT) / Math.max(width, height));
   const canvas = new OffscreenCanvas(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
   const context = canvas.getContext("2d")!;
   context.fillRect(0, 0, canvas.width, canvas.height);
@@ -145,12 +155,12 @@ export function duration(frames: number): string {
   return minutes === 1 ? "about 1 minute" : `about ${minutes} minutes`;
 }
 
-/** Where a picture goes on the screen. `position` is 0 to 1 along the side with room or with too much. */
-export function area(width: number, height: number, how: "fit" | "fill", position: number) {
-  const scale = Math[how === "fit" ? "min" : "max"](WIDTH / width, HEIGHT / height);
+/** Where a picture goes on the screen. `across` and `down` are 0 to 1 where there is room or too much. */
+export function area(width: number, height: number, how: "fit" | "fill", across: number, down = across, zoom = 1) {
+  const scale = zoom * Math[how === "fit" ? "min" : "max"](WIDTH / width, HEIGHT / height);
   const [w, h] = [Math.round(width * scale), Math.round(height * scale)];
   // `|| 0` turns -0 into 0.
-  return { x: Math.round((WIDTH - w) * position) || 0, y: Math.round((HEIGHT - h) * position) || 0, w, h };
+  return { x: Math.round((WIDTH - w) * across) || 0, y: Math.round((HEIGHT - h) * down) || 0, w, h };
 }
 
 /** RGB565, low byte first. */
@@ -175,6 +185,23 @@ export function fromPixels(pixels: Uint8Array): Uint8ClampedArray<ArrayBuffer> {
     out[o++] = 255;
   }
   return out;
+}
+
+/** One frame of what `pack` returns, as RGBA. */
+export function frameOf(raw: Uint8Array, frame: number): ImageData {
+  const start = 2 + raw[1] + frame * 2 * WIDTH * HEIGHT;
+  return new ImageData(fromPixels(raw.subarray(start, start + 2 * WIDTH * HEIGHT)), WIDTH);
+}
+
+/** What `pack` returns, as a PNG that moves. Loading and packing it again gives the same. */
+export async function toFile(raw: Uint8Array, name: string): Promise<File> {
+  const g = new OffscreenCanvas(WIDTH, HEIGHT).getContext("2d", { alpha: false })!;
+  const pictures: Uint8Array[] = [];
+  for (let i = 0; i < raw[1]; i++) {
+    g.putImageData(frameOf(raw, i), 0, 0);
+    pictures.push(new Uint8Array(await (await g.canvas.convertToBlob()).arrayBuffer()));
+  }
+  return new File([apng(pictures, pictures.map((_, i) => raw[2 + i] * 2))], name);
 }
 
 /** What `send_picture` takes: slot, number of frames, their delays, the frames. `delays` are in ms. */

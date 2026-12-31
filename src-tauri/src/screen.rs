@@ -15,7 +15,10 @@ pub const FRAME: usize = 64_800;
 pub const CHUNK: usize = 4096;
 const HEADER: usize = 256;
 /// Most frames each slot holds. More would run into the next slot.
-const LIMITS: [usize; 4] = [40, 128, 128, 128];
+/// The keyboard has two more slots, on a second memory chip. They must stay out: after an upload to
+/// the third one, the first slot showed that picture. The cause is not known (hardware-checks.md).
+const LIMITS: [usize; 2] = [40, 128];
+const ORIGINALS: [&str; 2] = ["Original 1.gif", "Original 2.gif"];
 /// The page opens no larger file.
 const MOST_BYTES: usize = 50 * 1024 * 1024;
 
@@ -122,7 +125,7 @@ pub fn save(dir: &Path, name: &str, data: &[u8]) -> io::Result<String> {
     }
 }
 
-/// The picture files in the library, newest first.
+/// The picture files in the library, newest first, without the originals.
 pub fn saved(dir: &Path) -> Vec<String> {
     let mut all: Vec<(SystemTime, String)> = fs::read_dir(dir)
         .into_iter()
@@ -132,7 +135,8 @@ pub fn saved(dir: &Path) -> Vec<String> {
             let name = entry.file_name().into_string().ok()?;
             let (_, extension) = name.rsplit_once('.')?;
             let data = entry.metadata().ok()?;
-            let picture = data.is_file() && ["gif", "png", "jpg", "jpeg"].contains(&extension.to_ascii_lowercase().as_str());
+            let picture = data.is_file() && ["gif", "png", "jpg", "jpeg"].contains(&extension.to_ascii_lowercase().as_str())
+                && !ORIGINALS.contains(&name.as_str());
             picture.then_some((data.modified().ok()?, name))
         })
         .collect();
@@ -145,8 +149,22 @@ pub fn open(dir: &Path, name: &str) -> io::Result<Vec<u8>> {
     if saved(dir).iter().any(|n| n == name) { fs::read(dir.join(name)) } else { Err(io::ErrorKind::NotFound.into()) }
 }
 
-/// One of the two pictures the keyboard comes with, if QK Config is installed. They are not ours to share.
-pub fn original(number: u8) -> Option<PathBuf> {
+/// One of the two pictures the keyboard comes with. They are not ours to share, so they are copied
+/// into the library from QK Config, if that is installed.
+pub fn original(dir: &Path, number: u8) -> Option<PathBuf> {
+    copied(dir, number, vendor(number))
+}
+
+fn copied(dir: &Path, number: u8, source: Option<PathBuf>) -> Option<PathBuf> {
+    let copy = dir.join(ORIGINALS.get(usize::from(number))?);
+    if !copy.is_file() {
+        write(&copy, &fs::read(source?).ok()?).ok()?;
+    }
+    Some(copy)
+}
+
+/// Where QK Config has one of the two.
+fn vendor(number: u8) -> Option<PathBuf> {
     let key = wide(r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{B6558795-902E-4277-8FC7-420BDABAF5D8}_is1");
     let name = wide("InstallLocation");
     let mut text = [0u16; 512];
@@ -157,7 +175,7 @@ pub fn original(number: u8) -> Option<PathBuf> {
     };
     let end = text.iter().position(|&c| c == 0)?;
     let path = Path::new(&String::from_utf16(&text[..end]).ok()?).join(format!(r"led\qk100\{number}.gif"));
-    (result == 0 && number < 2 && path.is_file()).then_some(path)
+    (result == 0 && path.is_file()).then_some(path)
 }
 
 #[cfg(test)]
@@ -174,7 +192,7 @@ mod tests {
     #[test]
     fn only_pictures_that_fit_their_slot_are_accepted() {
         for (slot, frames, fits) in
-            [(0, 1, true), (0, 40, true), (0, 41, false), (1, 128, true), (1, 129, false), (2, 128, true), (3, 128, true), (3, 129, false), (4, 1, false), (0, 0, false)]
+            [(0, 1, true), (0, 40, true), (0, 41, false), (1, 128, true), (1, 129, false), (2, 1, false), (3, 1, false), (0, 0, false)]
         {
             assert_eq!(Picture::parse(&picture(slot, frames)).is_some(), fits, "{slot} {frames}");
         }
@@ -235,6 +253,23 @@ mod tests {
         keep(&dir, &picture(1, 1)).unwrap();
         std::fs::write(dir.join("notes.txt"), "x").unwrap();
         assert_eq!(saved(&dir).len(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_original_is_copied_once_and_outlives_qk_config() {
+        let dir = std::env::temp_dir().join(format!("qk100-original-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(copied(&dir, 0, None), None);
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("source.bin");
+        std::fs::write(&source, b"GIF89a").unwrap();
+        let copy = copied(&dir, 0, Some(source.clone())).unwrap();
+        assert_eq!(copy, dir.join("Original 1.gif"));
+        std::fs::remove_file(source).unwrap();
+        assert_eq!(std::fs::read(copied(&dir, 0, None).unwrap()).unwrap(), b"GIF89a");
+        // It has its own place in the library.
+        assert!(saved(&dir).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

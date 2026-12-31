@@ -22,6 +22,13 @@ const sent = (page: Page) =>
 const hang = (page: Page) => page.evaluate(() => void ((window as any).sendMode = "hang"));
 const end = (page: Page, failure?: string) => page.evaluate((f) => (window as any).endUpload(f), failure);
 const send = (page: Page) => button(page, "Send to keyboard");
+/** Sends, also to a slot of which the app has no copy. */
+async function deliver(page: Page) {
+  await send(page).click();
+  await page.waitForTimeout(50);
+  if (await button(page, "Replace").isVisible()) await button(page, "Replace").click();
+}
+const library = (page: Page): Promise<string[]> => page.evaluate(() => Object.keys((window as any).library ?? {}));
 /** One white frame for a slot. */
 const white = (n: number) => [n, 1, 250, ...Array(64_800).fill(255)];
 /** The colour in the middle of the preview. */
@@ -36,7 +43,7 @@ test("the page shows what was last sent from this PC", async ({ page }) => {
   await slot(page, "Slot 2").check();
   await expect(page.getByText("Last sent from this PC")).toBeVisible();
   await expect.poll(() => shown(page)).toEqual([255, 255, 255]);
-  await send(page).click();
+  await deliver(page);
   await expect.poll(() => sent(page)).toMatchObject({ slot: 1, frames: 1, delay: 250, length: 64_803 });
 });
 
@@ -47,7 +54,7 @@ test("choosing a file shows it, and sending sends exactly that", async ({ page }
   await expect(page.getByText("sunset.gif, 3 frames")).toBeVisible();
   await expect(page.getByText("The app cannot read back what is there now")).toBeVisible();
   await page.getByRole("slider", { name: "Time per frame" }).fill("80");
-  await send(page).click();
+  await deliver(page);
   await expect(page.getByText("The picture is in slot 2")).toBeVisible();
   expect(await sent(page)).toEqual({ slot: 1, frames: 3, delay: 40, length: 2 + 3 + 3 * 64_800, pixel: [0x00, 0xf8] });
   await expect(page.getByText("Last sent from this PC")).toBeVisible();
@@ -58,11 +65,11 @@ test("an animation that comes with the app can be sent without a file", async ({
   await button(page, "Falling keys").click();
   await expect(page.getByText("Falling keys, 40 frames")).toBeVisible();
   await expect(page.getByText("Sending takes about 2 minutes.")).toBeVisible();
-  await send(page).click();
+  await deliver(page);
   await expect.poll(() => sent(page)).toMatchObject({ slot: 0, frames: 40, delay: 25 });
   await slot(page, "Slot 2").check();
   await button(page, "Hopping key").click();
-  await send(page).click();
+  await deliver(page);
   await expect.poll(() => sent(page)).toMatchObject({ slot: 1, frames: 40, delay: 25 });
 });
 
@@ -74,7 +81,7 @@ test("a long GIF asks how to shorten it", async ({ page }) => {
   await choose(page, frames(80));
   await expect(page.getByText("sunset.gif, 40 of 80 frames")).toBeVisible();
   await slot(page, "Cut the end").check();
-  await send(page).click();
+  await deliver(page);
   // Cut, frames go on alternating.
   await expect.poll(() => sent(page)).toMatchObject({ frames: 40, pixel: [0x00, 0xf8] });
   const second = () => page.evaluate(() => (window as any).pictures.at(-1).slice(42 + 64_800, 44 + 64_800).join());
@@ -87,18 +94,11 @@ test("a long GIF asks how to shorten it", async ({ page }) => {
   await expect(page.getByText("The app loads only the first 500 of its 501 frames.")).toBeVisible();
 });
 
-test("all four slots can be filled", async ({ page }) => {
-  await show(page, { 3: { raw: white(3), whole: false } });
-  await expect(page.getByRole("radio", { name: /^Slot/ })).toHaveCount(4);
+test("slots 3 and 4 are shown but cannot be filled", async ({ page }) => {
+  await show(page, { 1: { raw: white(1), whole: false } });
   await expect(page.getByText("Incomplete", { exact: true })).toBeVisible();
-  for (const n of [3, 4]) {
-    await slot(page, `Slot ${n}`).check();
-    await button(page, "Hopping key").click();
-    await page.getByRole("slider", { name: "Time per frame" }).fill("100");
-    await send(page).click();
-    await expect.poll(() => sent(page)).toMatchObject({ slot: n - 1, frames: 40, delay: 50 });
-    await expect(send(page)).toBeEnabled();
-  }
+  for (const n of [1, 2]) await expect(slot(page, `Slot ${n}`)).toBeEnabled();
+  for (const n of [3, 4]) await expect(slot(page, `Slot ${n}`)).toBeDisabled();
 });
 
 test("a file goes into the library and can be used for another slot", async ({ page }) => {
@@ -109,7 +109,7 @@ test("a file goes into the library and can be used for another slot", async ({ p
   await expect(button(page, "sunset.gif")).toHaveAttribute("aria-pressed", "false");
   await button(page, "sunset.gif").click();
   await expect(page.getByText("sunset.gif, 3 frames")).toBeVisible();
-  await send(page).click();
+  await deliver(page);
   await expect.poll(() => sent(page)).toMatchObject({ slot: 1, frames: 3 });
   await button(page, "Open folder").click();
   expect(await calls(page)).toContain("open_pictures");
@@ -144,7 +144,7 @@ test("the pictures the keyboard came with are offered if QK Config is there", as
   await expect(page.getByText("Original 2, 4 frames")).toBeVisible();
   await slot(page, "Slot 2").check();
   await button(page, "Original 2").click();
-  await send(page).click();
+  await deliver(page);
   await expect.poll(() => sent(page)).toMatchObject({ slot: 1, delay: 25 });
 });
 
@@ -183,25 +183,109 @@ test("the preview has the colours the keyboard can show", async ({ page }) => {
   expect(lost).toBe(0);
 });
 
+test("the app asks before replacing a picture it has no copy of", async ({ page }) => {
+  await show(page);
+  await button(page, "Falling keys").click();
+  await send(page).click();
+  const dialog = page.getByRole("dialog", { name: "Replace what is in slot 1?" });
+  await expect(dialog).toContainText("The app has no copy of it");
+  await page.keyboard.press("Escape");
+  expect(await calls(page)).not.toContain("send_picture");
+  await send(page).click();
+  await button(page, "Replace").click();
+  await expect(page.getByText("The picture is in slot 1")).toBeVisible();
+  // Now it has one.
+  await button(page, "Hopping key").click();
+  await send(page).click();
+  await expect.poll(() => page.evaluate(() => (window as any).pictures.length)).toBe(2);
+});
+
+test("the picture in a slot is saved before it is replaced, and can be sent again unchanged", async ({ page }) => {
+  await show(page);
+  await slot(page, "Slot 2").check();
+  await button(page, "Hopping key").click();
+  await page.getByRole("slider", { name: "Time per frame" }).fill("90");
+  await deliver(page);
+  await expect(page.getByText("The picture is in slot 2")).toBeVisible();
+  await button(page, "Falling keys").click();
+  await expect(page.getByRole("checkbox", { name: "First save what is in slot 2 to the library" })).toBeChecked();
+  await send(page).click();
+  await expect.poll(() => page.evaluate(() => (window as any).pictures.length)).toBe(2);
+  expect(await library(page)).toEqual(["From slot 2.png"]);
+  const order = await calls(page);
+  expect(order.lastIndexOf("save_picture")).toBeLessThan(order.lastIndexOf("send_picture"));
+  await button(page, "From slot 2.png").click();
+  await expect(page.getByText("From slot 2.png, 40 frames")).toBeVisible();
+  await page.getByRole("checkbox", { name: /First save/ }).uncheck();
+  await send(page).click();
+  await expect.poll(() => page.evaluate(() => (window as any).pictures.length)).toBe(3);
+  expect(await page.evaluate(() => {
+    const [first, , last] = (window as any).pictures as Uint8Array[];
+    return first.length === last.length && first.every((b, i) => b === last[i]);
+  })).toBe(true);
+  expect(await library(page)).toEqual(["From slot 2.png"]);
+});
+
+test("nothing is replaced if the copy cannot be saved", async ({ page }) => {
+  await show(page, { 0: { raw: white(0), whole: true } });
+  await button(page, "Falling keys").click();
+  await page.evaluate(() => ((window as any).saveFailure = "disk full"));
+  await send(page).click();
+  await expect(page.getByRole("alert")).toContainText("Nothing was sent. The picture in slot 1 could not be saved first: disk full");
+  expect(await calls(page)).not.toContain("send_picture");
+});
+
+test("a picture can be zoomed and dragged", async ({ page }) => {
+  await show(page);
+  // Red, except for green in the top left quarter.
+  await choose(page, gif(40, 40, [{ w: 40, h: 40, pixels: Array.from({ length: 1600 }, (_, i) => (i % 40 < 20 && i < 800 ? 2 : 1)) }]), "corner.gif");
+  await expect(page.getByText("corner.gif, 1 frame", { exact: true })).toBeVisible();
+  await expect(page.getByRole("slider", { name: "Down" })).toHaveCount(0);
+  await page.getByRole("slider", { name: "Zoom" }).fill("200");
+  await page.getByRole("slider", { name: "Down" }).fill("100");
+  await expect.poll(() => shown(page)).toEqual([255, 0, 0]);
+  const box = (await page.locator(".preview canvas").boundingBox())!;
+  for (let i = 0; i < 2; i++) {
+    await page.mouse.move(box.x + 10, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 300, box.y + 400, { steps: 4 });
+    await page.mouse.up();
+  }
+  await expect(page.getByRole("slider", { name: "Across" })).toHaveValue("0");
+  await expect(page.getByRole("slider", { name: "Down" })).toHaveValue("0");
+  await expect.poll(() => shown(page)).toEqual([0, 255, 0]);
+  await deliver(page);
+  await expect.poll(() => sent(page)).toMatchObject({ pixel: [0xe0, 0x07] });
+});
+
+test("an empty slot tells how to get a GIF, and slot 1 how it differs", async ({ page }) => {
+  await show(page);
+  await expect(page.getByText("Speeds up as you type")).toBeVisible();
+  await expect(page.getByText("Plays at your speed")).toHaveCount(1);
+  await expect(page.getByText("download a GIF to this PC")).toBeVisible();
+  await button(page, "Falling keys").click();
+  await expect(page.getByText("download a GIF to this PC")).toHaveCount(0);
+});
+
 test("fit and fill change what is sent", async ({ page }) => {
   await show(page);
   // Wide: red on the left, green on the right.
   await choose(page, gif(40, 10, [{ w: 40, h: 10, pixels: Array.from({ length: 400 }, (_, i) => (i % 40 < 20 ? 1 : 2)) }]), "wide.gif");
   await expect(page.getByText("wide.gif, 1 frame", { exact: true })).toBeVisible();
-  const position = page.getByRole("slider", { name: "Position" });
+  const position = page.getByRole("slider", { name: "Across" });
   await position.fill("0");
   await expect.poll(() => shown(page)).toEqual([255, 0, 0]);
   await position.fill("100");
   await expect.poll(() => shown(page)).toEqual([0, 255, 0]);
   await slot(page, "Fit").check();
-  await position.fill("0");
+  await page.getByRole("slider", { name: "Down" }).fill("0");
   await expect.poll(() => shown(page)).toEqual([0, 0, 0]);
 });
 
 test("slot 1 has no speed of its own", async ({ page }) => {
   await show(page);
   await choose(page, frames(3));
-  await expect(page.getByText("The keyboard sets the speed of slot 1")).toBeVisible();
+  await expect(page.getByText("Slot 1 is different")).toBeVisible();
   await expect(page.getByRole("slider", { name: "Time per frame" })).toHaveCount(0);
 });
 
@@ -236,7 +320,7 @@ test("an upload shows its progress, blocks other changes and can be stopped", as
   await assign(page, "F12, F12", "vol+", "Vol+ (volume up)");
   await button(page, "Screen").click();
   await button(page, "Falling keys").click();
-  await send(page).click();
+  await deliver(page);
   const bar = page.getByRole("progressbar", { name: "Sending the picture" });
   await expect(bar).toBeVisible();
   await page.evaluate(() => (window as any).uploading(99));
@@ -260,7 +344,7 @@ test("an upload shows its progress, blocks other changes and can be stopped", as
 test("an incomplete picture can be sent again after a restart", async ({ page }) => {
   await show(page, { 0: { raw: white(0), whole: false } });
   await expect(page.getByText("The picture on the keyboard is incomplete. Send it again.")).toBeVisible();
-  await send(page).click();
+  await deliver(page);
   await expect(page.getByText("Last sent from this PC")).toBeVisible();
   expect(await sent(page)).toMatchObject({ slot: 0, frames: 1, length: 64_803 });
 });
@@ -269,7 +353,7 @@ test("closing during an upload asks once", async ({ page }) => {
   await show(page);
   await hang(page);
   await button(page, "Falling keys").click();
-  await send(page).click();
+  await deliver(page);
   await expect(button(page, "Stop")).toBeVisible();
   await closeWindow(page);
   const dialog = page.getByRole("dialog", { name: "Stop sending the picture?" });
@@ -287,7 +371,7 @@ test("in the tray, an upload goes on and the window is let go of afterwards", as
   await show(page);
   await hang(page);
   await button(page, "Falling keys").click();
-  await send(page).click();
+  await deliver(page);
   await expect(button(page, "Stop")).toBeVisible();
   await tray(page, "minimise");
   await expect.poll(() => hidden(page)).toBe(true);
@@ -329,10 +413,9 @@ for (const colorScheme of ["light", "dark"] as const)
     await choose(page, gif(40, 10, Array(130).fill({ w: 40, h: 10, pixels: Array(400).fill(1) })), "a file with quite a long name for a picture.gif");
     await expect(page.getByText(/128 of 130 frames/)).toBeVisible();
     await hang(page);
-    await send(page).click();
+    await deliver(page);
     await expect(button(page, "Stop")).toBeVisible();
     expect(await overflow(page)).toEqual(fits);
-    // Everything but the end of the library is in view.
-    await expect(button(page, "Falling keys")).toBeInViewport({ ratio: 1 });
+    await expect(send(page)).toBeInViewport({ ratio: 1 });
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });

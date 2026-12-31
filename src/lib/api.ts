@@ -78,7 +78,7 @@ export async function keptPicture(slot: number): Promise<Kept | null> {
 export interface Library {
   /** File names, newest first. */
   saved: string[];
-  /** Which of QK Config's two pictures are on this PC. */
+  /** Which of the two pictures the keyboard came with are on this PC. */
   originals: number[];
 }
 export const listPictures = () => invoke<Library>("list_pictures");

@@ -128,15 +128,16 @@ fn kept_picture(shared: State<Shared>, slot: u8) -> tauri::ipc::Response {
 struct Library {
     /// File names, newest first.
     saved: Vec<String>,
-    /// Which of QK Config's two pictures are on this PC.
+    /// Which of the two pictures the keyboard came with are on this PC.
     originals: Vec<u8>,
 }
 
 #[tauri::command(async)]
 fn list_pictures(shared: State<Shared>) -> Library {
+    let dir = screen::folder(&shared.dir);
     Library {
-        saved: screen::saved(&screen::folder(&shared.dir)),
-        originals: (0..2).filter(|&n| screen::original(n).is_some()).collect(),
+        originals: (0..2).filter(|&n| screen::original(&dir, n).is_some()).collect(),
+        saved: screen::saved(&dir),
     }
 }
 
@@ -148,8 +149,8 @@ fn open_picture(shared: State<Shared>, name: String) -> Result<tauri::ipc::Respo
 }
 
 #[tauri::command(async)]
-fn open_original(number: u8) -> Result<tauri::ipc::Response, String> {
-    screen::original(number)
+fn open_original(shared: State<Shared>, number: u8) -> Result<tauri::ipc::Response, String> {
+    screen::original(&screen::folder(&shared.dir), number)
         .and_then(|path| std::fs::read(path).ok())
         .map(tauri::ipc::Response::new)
         .ok_or("This picture could not be opened.".into())

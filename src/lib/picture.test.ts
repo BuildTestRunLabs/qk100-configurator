@@ -12,6 +12,11 @@ test("slot 1 plays faster the more keys were pressed in the last second", () => 
   expect([0, 1, 3, 4, 8, 9, 12, 13, 30].map(typingPace)).toEqual([500, 166, 166, 82, 82, 62, 62, 50, 50]);
 });
 
+test("zoom shows a part, moved both ways", () => {
+  expect(area(135, 240, "fill", 0, 1, 2)).toEqual({ x: 0, y: -240, w: 270, h: 480 });
+  expect(area(270, 240, "fit", 0.5, 0.5, 2)).toEqual({ x: -67, y: 0, w: 270, h: 240 });
+});
+
 test("fit shows everything, fill leaves no border", () => {
   expect(area(270, 240, "fit", 0.5)).toEqual({ x: 0, y: 60, w: 135, h: 120 });
   expect(area(270, 240, "fill", 0)).toEqual({ x: 0, y: 0, w: 270, h: 240 });

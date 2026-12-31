@@ -469,7 +469,7 @@
   <main class={{ scroll: page === "Screen" }}>
     {#if saved && screenOpened}
       <div hidden={page !== "Screen"}>
-        <Screen visible={page === "Screen"} blocked={clockBlocked} onsend={send} onproblem={(text) => (message = text ? { text, failed: true } : null)} />
+        <Screen visible={page === "Screen"} blocked={clockBlocked} onsend={send} onask={(q) => (question = q)} onproblem={(text) => (message = text ? { text, failed: true } : null)} />
       </div>
     {/if}
     {#if saved && page === "Screen"}

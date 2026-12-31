@@ -77,11 +77,11 @@ test("only the first 500 frames are loaded", async ({ page }) => {
   expect([got.pixels.length, got.delays.length, got.total]).toEqual([500, 500, 1000]);
 });
 
-test("a large picture is kept no larger than the screen needs", async ({ page }) => {
+test("a large picture is kept no larger than the closest zoom needs", async ({ page }) => {
   const png = await page.evaluate(async () => {
     const c = new OffscreenCanvas(2000, 1200);
     c.getContext("2d")!.fillRect(0, 0, 2000, 1200);
     return [...new Uint8Array(await (await c.convertToBlob()).arrayBuffer())];
   });
-  expect(await load(page, png, "a.png")).toMatchObject({ width: 400, height: 240 });
+  expect(await load(page, png, "a.png")).toMatchObject({ width: 1200, height: 720 });
 });

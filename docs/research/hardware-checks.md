@@ -127,5 +127,10 @@ Done by the user in the release build, who reported "all good and working". The 
 | First upload, slot 0 (first), 40 frames (633 chunks) | Sent by the user from the app. Every chunk was answered. 99 s from start to end, about 156 ms a chunk |
 | Direction and colours | Correct (reported by the user) |
 | Speed of slot 0 | Rises while typing (reported by the user), as read from the firmware |
-| Four slots | Fn with the left and right arrows moves through four (reported by the user). Uploads to slots 1 to 3 are not checked yet |
-| Not checked yet | 128 frames, Stop, pulling the cable, keys and settings afterwards, whether setting the clock leaves the picture |
+| Four slots | Fn with the left and right arrows moves through four (reported by the user). See below for filling the last two |
+| Stop, then send again | Works (reported by the user) |
+| Cable pulled partway, then send again | Works, with a clear message (reported by the user) |
+| **Upload to slot 2 (third), 94 frames** | **Damaged slot 0.** Every chunk was answered, but slot 0, which held another picture, then showed the one sent to slot 2. The app sent the right slot number: its copy says so |
+| Not checked yet | 128 frames, keys and settings afterwards, whether setting the clock leaves the picture |
+
+The cause is not known. One candidate from the firmware: the flag that selects the second memory chip (`200001C6`) is set when an upload starts, and drawing another page of the screen clears it (`7CCC`, `EB06`, `EA14`), so the rest would go to the same addresses in the first chip. 94 frames reach `5D0000`, past the start of slot 0 at `498000`. It does not fit well: the picture in slot 0 would then look cut up, and the user described it as playing normally. If it is right, the keyboard's own pages in the first chip below `498000`, such as the one at `24000`, may be damaged too. To check: how slot 0 looks, what slot 2 shows, and whether the other pages are whole. The app refuses slots 2 and 3 since then.

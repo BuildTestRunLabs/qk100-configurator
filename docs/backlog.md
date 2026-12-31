@@ -11,3 +11,4 @@ Wanted, not built yet. Remove an item when it ships.
 
 - Screen: change the order of frames, delete single frames, and set a time for each
 - Macros
+- Screen: slots 3 and 4, only if a safe way to write the second memory chip is found
