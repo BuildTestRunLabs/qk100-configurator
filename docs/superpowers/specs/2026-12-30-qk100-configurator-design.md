@@ -123,6 +123,7 @@ A UI test must cover each rule, including pressing Esc on every pop-up while the
 
 - 135 x 240 portrait LCD. Import GIF, PNG or JPEG, then crop, fit, reorder, delete frames, and set delays.
 - Limit of 128 frames, or 40 in slot 0. A longer GIF asks whether to trim the end or drop frames evenly.
+- Two original animations come with the app, drawn by code and under its MIT license.
 - Upload has its own button and progress bar, separate from Apply, because it takes longer.
 - Drawing tools and text overlays from QK Config are left out of version 1.
 

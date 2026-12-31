@@ -17,6 +17,7 @@
 | Which slots | The two that QK Config offers for the QK100, shown as "Picture 1" and "Picture 2" | Slots 2 and 3 need a second memory chip. Whether the QK100 has one is unknown |
 | Editing in this version | Fit or fill, position, one speed for the whole picture, shorten a long GIF | Reordering and deleting single frames, and a delay per frame, are in the design but are the largest part of the UI. They can follow |
 | Putting the original back | The user picks `0.gif` or `1.gif` from QK Config's own folder | The keyboard cannot send its pictures back, and the app must not bundle QK Config's files |
+| Animations that come with the app | Two of our own, drawn by code (decided by the user on 2026-12-31) | No licence was found that allows sharing QK Config's two |
 | Clock sync, if Task 1 confirms the problem | Sync on connecting and once a day, not hourly | Setting the clock sends the screen back to its main page |
 
 ## Global Constraints
@@ -48,7 +49,7 @@
 2. One answer from the keyboard is lost: the upload starts again from the first chunk and never repeats one chunk. (Task 2)
 3. A GIF whose frames only hold the changed part, or that has transparency: every frame is drawn whole. QK Config's `1.gif` has 88 such frames out of 94. (Task 5)
 4. A huge, damaged or renamed file: a clear message, and the page keeps the picture it had. (Task 5)
-5. Unsaved key changes exist, or Apply or the clock is used during an upload: the changes stay, and nothing interrupts the upload. (Tasks 4 and 6)
+5. Unsaved key changes exist, or Apply or the clock is used during an upload: the changes stay, and nothing interrupts the upload. (Tasks 4 and 7)
 
 ## File Structure
 
@@ -61,6 +62,7 @@
 | `src-tauri/src/worker.rs`, `lib.rs` | Modified: request, progress, stop, commands |
 | `src-tauri/examples/probe.rs` | Modified: `picture` command for the hardware check |
 | `src/lib/picture.ts` | New: decode, scale, shorten, pixels |
+| `src/lib/animations.ts` | New: the two animations that come with the app |
 | `src/lib/Screen.svelte` | New page |
 | `src/App.svelte`, `src/lib/api.ts`, `state.fixture.ts`, `e2e/app.ts` | Modified |
 
@@ -223,11 +225,38 @@ test("delays are sent in units of 2 ms, within what the keyboard plays", () => {
 - [ ] **Step 4:** Implement with `ImageDecoder`. Scale each frame as it is decoded and close it, so that a large GIF does not stay in memory at full size. A still picture is one frame of 500 ms.
 - [ ] **Step 5:** Run both again. Expected: PASS. Commit `feat: turn pictures into screen pixels`.
 
-### Task 6: The Screen page
+### Task 6: Two animations of our own
+
+**Files:** Create `src/lib/animations.ts`, `e2e/animations.spec.ts`.
+
+**Interfaces:**
+- Consumes: `Loaded` from Task 5.
+- Produces: `interface Animation { name: string; draw(ctx: OffscreenCanvasRenderingContext2D, frame: number): void }`, `animations: Animation[]`, `make(animation: Animation): Promise<Loaded>`; 135 x 240, 40 frames of 50 ms.
+
+Both are drawn by code, so there are no image files and they fall under the app's MIT license. Nothing is copied or traced from QK Config's animations, and no brand name appears.
+
+| Name | What it shows |
+|---|---|
+| Falling keys | Rounded keycaps with single letters, digits and arrows fall at different speeds on a dark blue background, in the app's accent colour and white |
+| Hopping key | One large keycap with two eyes and a smile squashes, hops, blinks once and lands, on a plain warm background |
+
+40 frames fit both pictures. Picture 2 plays the stored 50 ms; Picture 1 sets its own speed.
+
+- [ ] **Step 1: Write the failing browser tests**
+  - `each animation has 40 frames of 135 x 240 and 50 ms`
+  - `each animation repeats without a jump`: `draw` with frame 40 gives the same pixels as with frame 0.
+  - `each animation moves`: frames 0, 10, 20 and 30 are not all the same.
+  - `each animation is the same every time`: two calls of `make` give the same pixels, so no `Math.random()`.
+- [ ] **Step 2:** Run `npx playwright test animations`. Expected: FAIL, the module does not exist.
+- [ ] **Step 3:** Implement with canvas shapes and the system font. Every position is a function of `frame / 40`; a falling key moves a whole number of loops in 40 frames.
+- [ ] **Step 4:** Run it again. Expected: PASS.
+- [ ] **Step 5:** Show the user both animations as moving previews, and change them until the user is happy. Commit `feat: two animations of our own`.
+
+### Task 7: The Screen page
 
 **Files:** Create `src/lib/Screen.svelte`, `e2e/screen.spec.ts`. Modify `App.svelte`, `e2e/app.ts`.
 
-**Interfaces, consumes:** Tasks 4 and 5.
+**Interfaces, consumes:** Tasks 4, 5 and 6.
 
 What the user sees:
 
@@ -236,6 +265,7 @@ Screen
 [Picture 1] [Picture 2]
 
 +---------+   Picture    [Choose a file]   sunset.gif, 94 frames
+|         |              [Falling keys] [Hopping key]
 |         |   Size       (Fit) (Fill)   Position ---o---
 | preview |   Too long   (Cut the end) (Skip frames evenly)
 |         |   Speed      ---o---   40 ms a frame
@@ -247,6 +277,7 @@ This replaces Picture 2 on the keyboard. The app cannot read the old one back, s
 - [ ] **Step 1: Write the failing browser tests**
   - `the page shows what was last sent from this PC`, and says "Nothing sent from this PC yet" if there is nothing.
   - `choosing a file shows it, and sending sends exactly that`: checks slot, frame count, delays and length of the raw data.
+  - `an animation that comes with the app can be sent without a file`, to either picture.
   - `a long GIF asks how to shorten it`: only for more than 40 or 128 frames; the frame count follows the choice.
   - `Picture 1 follows typing speed`: no Speed row; the text is "The keyboard plays Picture 1 faster while you type."
   - `an upload shows its progress and can be stopped`: "Sending 316 of 633" in the bottom bar and a **Stop** button; Apply, the clock and Send are off; the Keys page can be edited.
@@ -258,8 +289,8 @@ This replaces Picture 2 on the keyboard. The app cannot read the old one back, s
 - [ ] **Step 3:** Implement. Use the existing `rows`, `chip`, `row` and `hint` styles. Closing to the tray hides the window during an upload, as during a save.
 - [ ] **Step 4:** Run all suites. Expected: PASS. Commit `feat: a page for the screen's pictures`.
 
-### Task 7: Check with the user, then the documents
+### Task 8: Check with the user, then the documents
 
-- [ ] **Step 1:** Build a test copy. With the user: send a GIF of their own to Picture 2 and look at colours, direction and speed; send one to Picture 1 and type, to see that it speeds up; press Stop halfway, then send again; pull the cable halfway, plug in, then send again; put the original back from QK Config's folder.
+- [ ] **Step 1:** Build a test copy. With the user: send a GIF of their own to Picture 2 and look at colours, direction and speed; send one to Picture 1 and type, to see that it speeds up; press Stop halfway, then send again; pull the cable halfway, plug in, then send again; send Falling keys and Hopping key; put the original back from QK Config's folder.
 - [ ] **Step 2:** Record the results in `hardware-checks.md`. Update `README.md` with new light and dark screenshots, `CODE_INDEX.md`, the design (sections 4 and 5.6), `CLAUDE.md` (new files) and `docs/backlog.md`.
 - [ ] **Step 3:** Get one independent review of the whole branch, fix what matters, and run all suites again. Merging, pushing and releasing are the user's decisions.
