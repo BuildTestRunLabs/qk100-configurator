@@ -97,7 +97,7 @@ export async function savePicture(file: File): Promise<string> {
 }
 /** Choices about the app itself. */
 export interface Preferences {
-  /** Set the keyboard's clock on connecting and every hour. */
+  /** Set the keyboard's clock on connecting and once a day. */
   keepClock: boolean;
   closeToTray: boolean;
   minimiseToTray: boolean;

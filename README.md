@@ -72,7 +72,7 @@ Change what your keys do, set the light bar, put your own pictures on the small 
 
 ### Settings and clock
 - Choose the sleep time, 12 or 24 hour time, and the date order. The keyboard sleeps only over Bluetooth or the wireless receiver, not on the cable.
-- The app keeps the clock in sync with your PC: each time the keyboard connects and every hour, also from the tray. You can turn that off, or set the clock once.
+- The app keeps the clock in sync with your PC: each time the keyboard connects and once a day, also from the tray. The keyboard then shows its clock page; Fn with the left and right arrows brings your picture back. You can turn that off, or set the clock once.
 - The clock, the time settings and sleep over Bluetooth have been checked on a real keyboard.
 
 <picture>

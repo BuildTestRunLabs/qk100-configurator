@@ -19,7 +19,7 @@ use crate::screen::{self, CHUNK, Picture};
 use crate::transport::{LinkError, Transport};
 
 /// Time between two clock syncs, and after a failed one.
-const SYNC: Duration = Duration::from_secs(3600);
+const SYNC: Duration = Duration::from_secs(24 * 3600);
 const SYNC_RETRY: Duration = Duration::from_secs(300);
 
 /// Least time between two progress reports of an upload.
@@ -828,7 +828,7 @@ mod tests {
     }
 
     #[test]
-    fn a_kept_clock_is_set_on_connecting_and_every_hour() {
+    fn a_kept_clock_is_set_on_connecting_and_every_day() {
         let (host, mut w) = plugged_in();
         let start = Instant::now();
         let after = |minutes: u64| start + Duration::from_secs(minutes * 60);
@@ -837,14 +837,14 @@ mod tests {
         assert_eq!(synced(&host, &mut w, start), 0, "turned off");
         w.preferences = Preferences::default();
         assert_eq!(synced(&host, &mut w, start), 1);
-        assert_eq!(synced(&host, &mut w, after(59)), 0);
-        assert_eq!(synced(&host, &mut w, after(61)), 1);
+        assert_eq!(synced(&host, &mut w, after(24 * 60 - 1)), 0);
+        assert_eq!(synced(&host, &mut w, after(24 * 60 + 1)), 1);
         host.0.lock().unwrap().plugged_in = false;
         settle(&mut w);
-        assert_eq!(synced(&host, &mut w, after(62)), 0, "unplugged");
+        assert_eq!(synced(&host, &mut w, after(24 * 60 + 2)), 0, "unplugged");
         host.0.lock().unwrap().plugged_in = true;
         settle(&mut w);
-        assert_eq!(synced(&host, &mut w, after(63)), 1, "plugged in again");
+        assert_eq!(synced(&host, &mut w, after(24 * 60 + 3)), 1, "plugged in again");
     }
 
     #[test]

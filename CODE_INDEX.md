@@ -106,7 +106,7 @@ The only owner of the keyboard. Runs on its own thread.
 | `Worker::set_clock`, `writable` | Set the clock; the checks before any change |
 | `Worker::upload`, `Worker::stop` | Send a picture and report progress; the flag that ends it |
 | `Worker::prune` | Applies the backup limit after a good save or a new limit; not while a save is unfinished |
-| `Worker::sync_clock` | Sets the clock on connecting and hourly, if wanted; tries a failed sync or read again after 5 minutes |
+| `Worker::sync_clock` | Sets the clock on connecting and once a day, if wanted; tries a failed sync or read again after 5 minutes |
 | `Request`, `Worker::run` | Poll loop that serves read and save requests |
 | `read_all` | `read_keys` turned into a `Snapshot` with effective layers |
 | `Worker::read_late` | Lighting and settings, read just after the keys are shown |

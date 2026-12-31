@@ -50,8 +50,8 @@
     </label>
   </div>
   <p class="hint">
-    The clock is set at once, without Apply. "Sync automatically" sets it each time the keyboard connects and every hour while this app is
-    running, also in the tray.
+    The clock is set at once, without Apply, and the keyboard then shows it. "Sync automatically" does that when the keyboard connects and
+    once a day, also in the tray.
   </p>
 </fieldset>
 
