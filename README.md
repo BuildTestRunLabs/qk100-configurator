@@ -90,13 +90,18 @@ Change what your keys do, set the light bar, put your own pictures on the small 
 
 ## What it cannot do
 
-- Record macros. Use QK Config for those, but not at the same time as this app.
+- Record macros yet, see [To do](#to-do). Use QK Config for those, but not at the same time as this app.
 - Copy the pictures that are on the keyboard now. It cannot send them back, so one without a file is gone once you replace it.
 - Make slots 2 to 4 follow your typing. The keyboard does that for slot 1 only.
 - Light the keys. The QK100 has six lights in the bar above the screen, and none under the keys.
 - Show several colours of your choice. The keyboard stores one colour, and "Many colours" is a set built into it.
 - Change the white Caps Lock and Num Lock lights, or smooth out the effects. Both are fixed in the keyboard.
 - Show changes you made to the lights with the keyboard's own keys. The keyboard does not report them.
+
+## To do
+
+- [ ] **Macros:** record a series of key presses and put it on a key.
+- [ ] **Screen:** change the order of frames, delete single frames, and set a time for each.
 
 ## Get the app
 
