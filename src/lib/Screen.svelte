@@ -108,7 +108,7 @@
   let choice = $derived(choices[slot]);
   /** What the library calls the file that was sent to the slot, if it is there. */
   let source = $derived(items.find(({ key }) => key === sources[slot])?.name);
-  let note = $derived(source && `The library already has ${source}, which was sent to this slot.`);
+  let note = $derived(source && `In this slot: ${source}, already in your library.`);
   let last = $derived(kept[slot]);
   /** Whether to keep what the slot holds before it is replaced. Starts anew for each slot. */
   let saveFirst = $derived(last !== null && !source);
@@ -434,8 +434,8 @@
     {/if}
     {#if choice && canSave(last)}
       <label class="tick"><input type="checkbox" bind:checked={saveFirst} /> {saveLabel(slot)}</label>
-      {#if note}<p class="hint">{note}</p>{/if}
     {/if}
+    {#if note && canSave(last)}<p class="hint">{note}</p>{/if}
     <div class="row">
       <button class="primary" disabled={!view || working || blocked !== null} title={blocked} onclick={send}>Send to keyboard</button>
       <button disabled={(last?.whole && isEmpty(last)) || working || blocked !== null} title={blocked} onclick={clear}>Clear slot</button>

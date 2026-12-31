@@ -252,12 +252,19 @@ test("clearing saves no copy if the library has the file, also after a restart",
   const kept = await page.evaluate(() => (window as any).kept);
   await show(page, kept);
   await slot(page, "Slot 3").check();
+  // Also before a new picture is chosen.
+  const held = page.getByText("In this slot: Hopping key, already in your library.");
+  await expect(held).toBeVisible();
+  await slot(page, "Slot 2").check();
+  await expect(held).toHaveCount(0);
+  await slot(page, "Slot 3").check();
   await button(page, "Clear slot").click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("checkbox", { name: /First save/ })).not.toBeChecked();
-  await expect(dialog).toContainText("The library already has Hopping key");
+  await expect(dialog).toContainText("In this slot: Hopping key, already in your library.");
   await dialog.getByRole("button", { name: "Clear", exact: true }).click();
   await expect(page.getByText("Slot 3 is clear")).toBeVisible();
+  await expect(held).toHaveCount(0);
   expect(await library(page)).toEqual([]);
 });
 
@@ -368,7 +375,7 @@ test("the picture in a slot is saved before it is replaced, and can be sent agai
   // Its file is in the library, so a copy is only made if asked for.
   const box = page.getByRole("checkbox", { name: "First save what is in slot 2 to the library" });
   await expect(box).not.toBeChecked();
-  await expect(page.getByText("The library already has Hopping key")).toBeVisible();
+  await expect(page.getByText("In this slot: Hopping key, already in your library.")).toBeVisible();
   await box.check();
   await send(page).click();
   await expect.poll(() => page.evaluate(() => (window as any).pictures.length)).toBe(2);
