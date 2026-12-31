@@ -101,7 +101,7 @@ Change what your keys do, set the light bar, put your own pictures on the small 
 ## To do
 
 - [ ] **Macros:** record a series of key presses and put it on a key.
-- [ ] **Screen:** change the order of frames, delete single frames, and set a time for each.
+- [ ] **Frame editing on the Screen page:** change the order of frames, delete single frames, and set a time for each. Adding, previewing and sending pictures already works.
 
 ## Get the app
 
